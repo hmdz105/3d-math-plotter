@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ColorPalettes } from '../src/render/colorPalettes.js';
+import { Mat4, Camera3D } from '../src/render/camera3d.js';
+
+test('ColorPalettes builds valid RGBA lookup textures and CSS gradients', () => {
+  for (const name of ['viridis', 'plasma', 'ironbow', 'coolwarm']) {
+    const bytes = ColorPalettes.buildTextureBytes(name);
+    assert.ok(bytes instanceof Uint8Array);
+    assert.equal(bytes.length, 256 * 4);
+    assert.equal(bytes[3], 255); // opaque alpha
+
+    const grad = ColorPalettes.toCssGradient(name);
+    assert.ok(grad.startsWith('linear-gradient('));
+  }
+});
+
+test('Mat4 perspective, lookAt, multiply, and projectPoint produce valid projections', () => {
+  const proj = Mat4.perspective(Math.PI / 4, 16 / 9, 0.1, 100);
+  const view = Mat4.lookAt([0, 0, 5], [0, 0, 0], [0, 1, 0]);
+  const mvp = Mat4.multiply(proj, view);
+
+  assert.equal(mvp.length, 16);
+  for (const v of mvp) assert.equal(Number.isFinite(v), true);
+
+  const pt = Mat4.projectPoint(mvp, 0, 0, 0, 800, 600);
+  assert.ok(pt !== null);
+  assert.ok(Math.abs(pt.x - 400) < 1e-3);
+  assert.ok(Math.abs(pt.y - 300) < 1e-3);
+  assert.equal(pt.visible, true);
+});
+
+test('Camera3D orbit, zoom, presets, and damped update work deterministically', () => {
+  const cam = new Camera3D();
+  const initialEye = cam.getEye();
+  assert.equal(initialEye.length, 3);
+
+  cam.orbit(0.5, 0.2);
+  cam.zoom(0.8);
+  cam.update(0.016);
+  const movedEye = cam.getEye();
+  assert.notDeepEqual(movedEye, initialEye);
+
+  cam.setPreset('top');
+  cam.update(1.0);
+  const { view, proj, mvp } = cam.getMatrices(1.5);
+  assert.equal(view.length, 16);
+  assert.equal(proj.length, 16);
+  assert.equal(mvp.length, 16);
+});

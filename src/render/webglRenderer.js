@@ -1,0 +1,742 @@
+import { ColorPalettes } from './colorPalettes.js';
+import { Mat4 } from './camera3d.js';
+
+/* =========================================================================
+8. WEBGL RENDERER + 2D OVERLAY (AXES, ORIGIN (0,0,0), BLINN-PHONG, PROBE)
+========================================================================= */
+export class WebGLRenderer3D {
+constructor(glCanvas, overlayCanvas, stateStore, surfaceEngine, camera, probeEngine, vectorEngine = null) {
+this.glCanvas = glCanvas;
+this.overlayCanvas = overlayCanvas;
+this.ctx = overlayCanvas.getContext('2d');
+this.store = stateStore;
+this.surface = surfaceEngine;
+this.camera = camera;
+this.probe = probeEngine;
+this.vectors = vectorEngine;
+
+this.width = 1;
+this.height = 1;
+this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+const opts = { antialias: true, alpha: true, preserveDrawingBuffer: true };
+this.gl = glCanvas.getContext('webgl2', opts);
+this.isWebGL2 = Boolean(this.gl);
+if (!this.gl) {
+this.gl = glCanvas.getContext('webgl', opts) || glCanvas.getContext('experimental-webgl', opts);
+}
+if (!this.gl) {
+document.getElementById('webglError').classList.add('visible');
+throw new Error('WebGL not supported');
+}
+
+this.useUint32 = this.isWebGL2 || Boolean(this.gl.getExtension('OES_element_index_uint'));
+this.indexType = this.useUint32 ? this.gl.UNSIGNED_INT : this.gl.UNSIGNED_SHORT;
+
+this.initShaders();
+this.initBuffers();
+this.uploadColormap(this.store.get('colormap'));
+}
+
+compileShader(type, src) {
+const gl = this.gl;
+const sh = gl.createShader(type);
+gl.shaderSource(sh, src);
+gl.compileShader(sh);
+if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+const log = gl.getShaderInfoLog(sh);
+gl.deleteShader(sh);
+throw new Error(`Shader error: ${log}`);
+}
+return sh;
+}
+
+createProgram(vsSrc, fsSrc) {
+const gl = this.gl;
+const prog = gl.createProgram();
+gl.attachShader(prog, this.compileShader(gl.VERTEX_SHADER, vsSrc));
+gl.attachShader(prog, this.compileShader(gl.FRAGMENT_SHADER, fsSrc));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+throw new Error(`Program link error: ${gl.getProgramInfoLog(prog)}`);
+}
+return prog;
+}
+
+initShaders() {
+const gl = this.gl;
+
+this.surfaceProg = this.createProgram(
+`attribute vec3 aPos;
+attribute vec3 aNormal;
+attribute float aHeight;
+uniform mat4 uMVP;
+varying vec3 vPos;
+varying vec3 vNormal;
+varying float vHeight;
+void main() {
+vPos = aPos;
+vNormal = aNormal;
+vHeight = aHeight;
+gl_Position = uMVP * vec4(aPos, 1.0);
+}`,
+`precision highp float;
+varying vec3 vPos;
+varying vec3 vNormal;
+varying float vHeight;
+uniform sampler2D uColormap;
+uniform vec3 uEye;
+uniform float uOpacity;
+uniform float uLightStrength;
+void main() {
+vec3 baseCol = texture2D(uColormap, vec2(clamp(vHeight, 0.0, 1.0), 0.5)).rgb;
+vec3 N = normalize(vNormal);
+if (!gl_FrontFacing) N = -N;
+vec3 L1 = normalize(vec3(0.55, 0.45, 0.85));
+vec3 L2 = normalize(vec3(-0.6, -0.4, 0.5));
+vec3 V = normalize(uEye - vPos);
+vec3 H1 = normalize(L1 + V);
+
+float diff1 = max(dot(N, L1), 0.0);
+float diff2 = max(dot(N, L2), 0.0) * 0.35;
+float spec = pow(max(dot(N, H1), 0.0), 36.0) * 0.42 * uLightStrength;
+float shade = mix(1.0, 0.34 + 0.66 * (diff1 + diff2), uLightStrength);
+
+vec3 col = baseCol * shade + vec3(spec);
+gl_FragColor = vec4(col, uOpacity);
+}`
+);
+
+this.pointProg = this.createProgram(
+`attribute vec3 aPos;
+attribute float aHeight;
+uniform mat4 uMVP;
+uniform float uPointSize;
+varying float vHeight;
+void main() {
+vHeight = aHeight;
+gl_Position = uMVP * vec4(aPos, 1.0);
+gl_PointSize = uPointSize;
+}`,
+`precision mediump float;
+varying float vHeight;
+uniform sampler2D uColormap;
+uniform float uOpacity;
+void main() {
+vec2 d = gl_PointCoord - vec2(0.5);
+if (dot(d, d) > 0.25) discard;
+vec3 col = texture2D(uColormap, vec2(clamp(vHeight, 0.0, 1.0), 0.5)).rgb;
+gl_FragColor = vec4(col, uOpacity);
+}`
+);
+
+this.flatProg = this.createProgram(
+`attribute vec3 aPos;
+uniform mat4 uMVP;
+void main() {
+gl_Position = uMVP * vec4(aPos, 1.0);
+}`,
+`precision mediump float;
+uniform vec4 uColor;
+void main() {
+gl_FragColor = uColor;
+}`
+);
+
+this.lineProg = this.createProgram(
+`attribute vec3 aPos;
+attribute vec4 aColor;
+uniform mat4 uMVP;
+varying vec4 vColor;
+void main() {
+vColor = aColor;
+gl_Position = uMVP * vec4(aPos, 1.0);
+}`,
+`precision mediump float;
+varying vec4 vColor;
+void main() {
+gl_FragColor = vColor;
+}`
+);
+
+this.loc = {
+surf: {
+aPos: gl.getAttribLocation(this.surfaceProg, 'aPos'),
+aNormal: gl.getAttribLocation(this.surfaceProg, 'aNormal'),
+aHeight: gl.getAttribLocation(this.surfaceProg, 'aHeight'),
+uMVP: gl.getUniformLocation(this.surfaceProg, 'uMVP'),
+uColormap: gl.getUniformLocation(this.surfaceProg, 'uColormap'),
+uEye: gl.getUniformLocation(this.surfaceProg, 'uEye'),
+uOpacity: gl.getUniformLocation(this.surfaceProg, 'uOpacity'),
+uLightStrength: gl.getUniformLocation(this.surfaceProg, 'uLightStrength')
+},
+pt: {
+aPos: gl.getAttribLocation(this.pointProg, 'aPos'),
+aHeight: gl.getAttribLocation(this.pointProg, 'aHeight'),
+uMVP: gl.getUniformLocation(this.pointProg, 'uMVP'),
+uPointSize: gl.getUniformLocation(this.pointProg, 'uPointSize'),
+uColormap: gl.getUniformLocation(this.pointProg, 'uColormap'),
+uOpacity: gl.getUniformLocation(this.pointProg, 'uOpacity')
+},
+flat: {
+aPos: gl.getAttribLocation(this.flatProg, 'aPos'),
+uMVP: gl.getUniformLocation(this.flatProg, 'uMVP'),
+uColor: gl.getUniformLocation(this.flatProg, 'uColor')
+},
+line: {
+aPos: gl.getAttribLocation(this.lineProg, 'aPos'),
+aColor: gl.getAttribLocation(this.lineProg, 'aColor'),
+uMVP: gl.getUniformLocation(this.lineProg, 'uMVP')
+}
+};
+}
+
+initBuffers() {
+const gl = this.gl;
+this.posBuf = gl.createBuffer();
+this.normBuf = gl.createBuffer();
+this.heightBuf = gl.createBuffer();
+this.triIdxBuf = gl.createBuffer();
+this.wireIdxBuf = gl.createBuffer();
+
+this.guidePosBuf = gl.createBuffer();
+this.guideColBuf = gl.createBuffer();
+this.guideVertCount = 0;
+
+this.probeBuf = gl.createBuffer();
+this.probeBufCapacity = 0;
+
+this.vecLinePosBuf = gl.createBuffer();
+this.vecLineColBuf = gl.createBuffer();
+this.vecTriPosBuf = gl.createBuffer();
+this.vecTriColBuf = gl.createBuffer();
+
+this.colormapTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, this.colormapTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+}
+
+uploadColormap(name) {
+const gl = this.gl;
+const bytes = ColorPalettes.buildTextureBytes(name, 256);
+gl.bindTexture(gl.TEXTURE_2D, this.colormapTex);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+}
+
+uploadMesh() {
+const gl = this.gl;
+const s = this.surface;
+if (!s.positions) return;
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
+gl.bufferData(gl.ARRAY_BUFFER, s.positions, gl.DYNAMIC_DRAW);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.normBuf);
+gl.bufferData(gl.ARRAY_BUFFER, s.normals, gl.DYNAMIC_DRAW);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.heightBuf);
+gl.bufferData(gl.ARRAY_BUFFER, s.heights, gl.DYNAMIC_DRAW);
+
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triIdxBuf);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, s.triIndices.subarray(0, s.triCount), gl.DYNAMIC_DRAW);
+
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.wireIdxBuf);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, s.wireIndices.subarray(0, s.wireCount), gl.DYNAMIC_DRAW);
+}
+
+uploadVectors() {
+if (!this.vectors) return;
+const gl = this.gl;
+const v = this.vectors;
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.vecLinePosBuf);
+gl.bufferData(gl.ARRAY_BUFFER, v.linePos, gl.DYNAMIC_DRAW);
+gl.bindBuffer(gl.ARRAY_BUFFER, this.vecLineColBuf);
+gl.bufferData(gl.ARRAY_BUFFER, v.lineCol, gl.DYNAMIC_DRAW);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.vecTriPosBuf);
+gl.bufferData(gl.ARRAY_BUFFER, v.triPos, gl.DYNAMIC_DRAW);
+gl.bindBuffer(gl.ARRAY_BUFFER, this.vecTriColBuf);
+gl.bufferData(gl.ARRAY_BUFFER, v.triCol, gl.DYNAMIC_DRAW);
+}
+
+drawVectors3D(mvp) {
+const v = this.vectors;
+if (!v || (v.lineVertCount === 0 && v.triVertCount === 0)) return;
+const gl = this.gl;
+
+gl.useProgram(this.lineProg);
+gl.uniformMatrix4fv(this.loc.line.uMVP, false, mvp);
+gl.enableVertexAttribArray(this.loc.line.aPos);
+gl.enableVertexAttribArray(this.loc.line.aColor);
+
+if (v.lineVertCount > 0) {
+gl.bindBuffer(gl.ARRAY_BUFFER, this.vecLinePosBuf);
+gl.vertexAttribPointer(this.loc.line.aPos, 3, gl.FLOAT, false, 0, 0);
+gl.bindBuffer(gl.ARRAY_BUFFER, this.vecLineColBuf);
+gl.vertexAttribPointer(this.loc.line.aColor, 4, gl.FLOAT, false, 0, 0);
+gl.drawArrays(gl.LINES, 0, v.lineVertCount);
+}
+
+if (v.triVertCount > 0) {
+gl.bindBuffer(gl.ARRAY_BUFFER, this.vecTriPosBuf);
+gl.vertexAttribPointer(this.loc.line.aPos, 3, gl.FLOAT, false, 0, 0);
+gl.bindBuffer(gl.ARRAY_BUFFER, this.vecTriColBuf);
+gl.vertexAttribPointer(this.loc.line.aColor, 4, gl.FLOAT, false, 0, 0);
+gl.drawArrays(gl.TRIANGLES, 0, v.triVertCount);
+}
+
+gl.disableVertexAttribArray(this.loc.line.aPos);
+gl.disableVertexAttribArray(this.loc.line.aColor);
+}
+
+buildAxesAndGrid() {
+const gl = this.gl;
+const st = this.store.state;
+const isLight = st.theme === 'light';
+const pos = [];
+const col = [];
+
+const pushLine = (p1, p2, rgba) => {
+pos.push(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+col.push(...rgba, ...rgba);
+};
+
+const half = 4.0;
+const gridColor = isLight ? [0.25, 0.32, 0.45, 0.22] : [0.58, 0.65, 0.78, 0.18];
+
+if (st.showGrid) {
+const steps = 10;
+for (let i = 0; i <= steps; i++) {
+const v = -half + (i / steps) * (half * 2);
+pushLine([v, -half, 0], [v, half, 0], gridColor);
+pushLine([-half, v, 0], [half, v, 0], gridColor);
+}
+}
+
+if (st.showAxes) {
+const orig = this.surface.mathToWorld(0, 0, 0);
+const ox = orig[0], oy = orig[1], oz = orig[2];
+const axLen = 4.6;
+
+pushLine([ox - axLen, oy, oz], [ox + axLen, oy, oz], [0.96, 0.35, 0.42, 0.92]);
+pushLine([ox, oy - axLen, oz], [ox, oy + axLen, oz], [0.22, 0.85, 0.56, 0.92]);
+pushLine([ox, oy, oz - axLen * 0.7], [ox, oy, oz + axLen * 0.9], [0.28, 0.66, 0.98, 0.92]);
+}
+
+this.guideVertCount = pos.length / 3;
+gl.bindBuffer(gl.ARRAY_BUFFER, this.guidePosBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.DYNAMIC_DRAW);
+gl.bindBuffer(gl.ARRAY_BUFFER, this.guideColBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(col), gl.DYNAMIC_DRAW);
+}
+
+resize(cssWidth, cssHeight, overrideDpr = null) {
+this.width = Math.max(1, Math.floor(cssWidth));
+this.height = Math.max(1, Math.floor(cssHeight));
+this.dpr = overrideDpr || Math.min(window.devicePixelRatio || 1, 2);
+
+const pw = Math.max(1, Math.floor(this.width * this.dpr));
+const ph = Math.max(1, Math.floor(this.height * this.dpr));
+
+this.glCanvas.width = pw;
+this.glCanvas.height = ph;
+this.overlayCanvas.width = pw;
+this.overlayCanvas.height = ph;
+this.gl.viewport(0, 0, pw, ph);
+}
+
+ensureProbeBuffer(byteLen) {
+const gl = this.gl;
+gl.bindBuffer(gl.ARRAY_BUFFER, this.probeBuf);
+if (byteLen > this.probeBufCapacity) {
+this.probeBufCapacity = Math.max(byteLen, 4096);
+gl.bufferData(gl.ARRAY_BUFFER, this.probeBufCapacity, gl.DYNAMIC_DRAW);
+}
+}
+
+drawProbe3D(mvp) {
+const g = this.probe.meshGeometry;
+if (!g) return;
+const gl = this.gl;
+const isLight = this.store.get('theme') === 'light';
+
+gl.useProgram(this.flatProg);
+gl.uniformMatrix4fv(this.loc.flat.uMVP, false, mvp);
+gl.enableVertexAttribArray(this.loc.flat.aPos);
+
+const drawArray = (verts, mode, rgba) => {
+if (!verts || verts.length < 6) return;
+this.ensureProbeBuffer(verts.byteLength);
+gl.bufferSubData(gl.ARRAY_BUFFER, 0, verts);
+gl.vertexAttribPointer(this.loc.flat.aPos, 3, gl.FLOAT, false, 0, 0);
+gl.uniform4fv(this.loc.flat.uColor, rgba);
+gl.drawArrays(mode, 0, verts.length / 3);
+};
+
+gl.enable(gl.BLEND);
+gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+gl.depthMask(false);
+
+drawArray(g.fillVerts, gl.TRIANGLE_FAN, isLight ? [0.02, 0.55, 0.85, 0.24] : [0.22, 0.78, 0.98, 0.26]);
+drawArray(g.gridVerts, gl.LINES, isLight ? [0.05, 0.35, 0.58, 0.62] : [0.75, 0.93, 1.0, 0.62]);
+drawArray(g.xNegVerts, gl.LINES, [0.95, 0.35, 0.42, 0.55]);
+drawArray(g.xPosVerts, gl.LINES, [1.0, 0.28, 0.38, 1.0]);
+drawArray(g.yNegVerts, gl.LINES, [0.22, 0.82, 0.55, 0.55]);
+drawArray(g.yPosVerts, gl.LINES, [0.2, 0.98, 0.62, 1.0]);
+drawArray(g.outerRingVerts, gl.LINE_STRIP, isLight ? [0.02, 0.45, 0.78, 0.98] : [0.45, 0.92, 1.0, 0.98]);
+drawArray(g.needleVerts, gl.LINES, isLight ? [0.85, 0.48, 0.02, 0.98] : [1.0, 0.78, 0.22, 0.98]);
+
+gl.depthMask(true);
+gl.disableVertexAttribArray(this.loc.flat.aPos);
+}
+
+render() {
+const gl = this.gl;
+const st = this.store.state;
+const isLight = st.theme === 'light';
+const aspect = this.width / Math.max(1, this.height);
+const { eye, mvp } = this.camera.getMatrices(aspect);
+
+if (isLight) gl.clearColor(0.945, 0.961, 0.976, 1.0);
+else gl.clearColor(0.027, 0.043, 0.078, 1.0);
+
+gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+gl.enable(gl.DEPTH_TEST);
+gl.depthFunc(gl.LEQUAL);
+gl.enable(gl.BLEND);
+gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+if (this.guideVertCount > 0) {
+gl.useProgram(this.lineProg);
+gl.uniformMatrix4fv(this.loc.line.uMVP, false, mvp);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.guidePosBuf);
+gl.enableVertexAttribArray(this.loc.line.aPos);
+gl.vertexAttribPointer(this.loc.line.aPos, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.guideColBuf);
+gl.enableVertexAttribArray(this.loc.line.aColor);
+gl.vertexAttribPointer(this.loc.line.aColor, 4, gl.FLOAT, false, 0, 0);
+
+gl.drawArrays(gl.LINES, 0, this.guideVertCount);
+gl.disableVertexAttribArray(this.loc.line.aPos);
+gl.disableVertexAttribArray(this.loc.line.aColor);
+}
+
+if (st.showSurface !== false) {
+const style = st.renderStyle;
+if ((style === 'surface' || style === 'surface-wire') && this.surface.triCount > 0) {
+gl.useProgram(this.surfaceProg);
+gl.uniformMatrix4fv(this.loc.surf.uMVP, false, mvp);
+gl.uniform3fv(this.loc.surf.uEye, eye);
+gl.uniform1f(this.loc.surf.uOpacity, st.opacity);
+gl.uniform1f(this.loc.surf.uLightStrength, st.lighting);
+
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D, this.colormapTex);
+gl.uniform1i(this.loc.surf.uColormap, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
+gl.enableVertexAttribArray(this.loc.surf.aPos);
+gl.vertexAttribPointer(this.loc.surf.aPos, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.normBuf);
+gl.enableVertexAttribArray(this.loc.surf.aNormal);
+gl.vertexAttribPointer(this.loc.surf.aNormal, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.heightBuf);
+gl.enableVertexAttribArray(this.loc.surf.aHeight);
+gl.vertexAttribPointer(this.loc.surf.aHeight, 1, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triIdxBuf);
+if (style === 'surface-wire') {
+gl.enable(gl.POLYGON_OFFSET_FILL);
+gl.polygonOffset(1.0, 1.0);
+}
+gl.drawElements(gl.TRIANGLES, this.surface.triCount, this.indexType, 0);
+if (style === 'surface-wire') {
+gl.disable(gl.POLYGON_OFFSET_FILL);
+}
+
+gl.disableVertexAttribArray(this.loc.surf.aPos);
+gl.disableVertexAttribArray(this.loc.surf.aNormal);
+gl.disableVertexAttribArray(this.loc.surf.aHeight);
+}
+
+if ((style === 'wireframe' || style === 'surface-wire') && this.surface.wireCount > 0) {
+gl.useProgram(this.flatProg);
+gl.uniformMatrix4fv(this.loc.flat.uMVP, false, mvp);
+const resAlpha = Math.max(0.14, 0.36 - ((this.surface.res - 20) / 160) * 0.18);
+const wireCol = style === 'wireframe'
+? (isLight ? [0.18, 0.28, 0.65, 0.85] : [0.48, 0.68, 1.0, 0.85])
+: (isLight ? [0.05, 0.08, 0.16, resAlpha * 0.85] : [0.05, 0.08, 0.16, resAlpha]);
+gl.uniform4fv(this.loc.flat.uColor, wireCol);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
+gl.enableVertexAttribArray(this.loc.flat.aPos);
+gl.vertexAttribPointer(this.loc.flat.aPos, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.wireIdxBuf);
+gl.drawElements(gl.LINES, this.surface.wireCount, this.indexType, 0);
+gl.disableVertexAttribArray(this.loc.flat.aPos);
+}
+
+if (style === 'points' && this.surface.vertCount > 0) {
+gl.useProgram(this.pointProg);
+gl.uniformMatrix4fv(this.loc.pt.uMVP, false, mvp);
+gl.uniform1f(this.loc.pt.uPointSize, Math.max(2.2, 5.2 * this.dpr * (64 / Math.max(32, this.surface.res))));
+gl.uniform1f(this.loc.pt.uOpacity, st.opacity);
+
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D, this.colormapTex);
+gl.uniform1i(this.loc.pt.uColormap, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
+gl.enableVertexAttribArray(this.loc.pt.aPos);
+gl.vertexAttribPointer(this.loc.pt.aPos, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.heightBuf);
+gl.enableVertexAttribArray(this.loc.pt.aHeight);
+gl.vertexAttribPointer(this.loc.pt.aHeight, 1, gl.FLOAT, false, 0, 0);
+
+gl.drawArrays(gl.POINTS, 0, this.surface.vertCount);
+gl.disableVertexAttribArray(this.loc.pt.aPos);
+gl.disableVertexAttribArray(this.loc.pt.aHeight);
+}
+}
+
+if (st.showVectors && this.vectors) {
+this.drawVectors3D(mvp);
+}
+
+if (this.probe.enabled && this.probe.meshGeometry) {
+this.drawProbe3D(mvp);
+}
+
+this.renderOverlay(mvp);
+}
+
+drawRoundedRect(ctx, x, y, w, h, r) {
+ctx.beginPath();
+ctx.moveTo(x + r, y);
+ctx.lineTo(x + w - r, y);
+ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+ctx.lineTo(x + w, y + h - r);
+ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+ctx.lineTo(x + r, y + h);
+ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+ctx.lineTo(x, y + r);
+ctx.quadraticCurveTo(x, y, x + r, y);
+ctx.closePath();
+}
+
+renderOverlay(mvp) {
+const ctx = this.ctx;
+const w = this.width;
+const h = this.height;
+const st = this.store.state;
+const isLight = st.theme === 'light';
+
+ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+ctx.clearRect(0, 0, w, h);
+
+if (st.showAxes) {
+const orig = this.surface.mathToWorld(0, 0, 0);
+const ox = orig[0], oy = orig[1], oz = orig[2];
+const axLen = 4.95;
+
+const labels = [
+{ text: '+X', pt: [ox + axLen, oy, oz], color: '#fb7185' },
+{ text: '+Y', pt: [ox, oy + axLen, oz], color: '#34d399' },
+{ text: '+Z', pt: [ox, oy, oz + axLen * 0.92], color: '#38bdf8' }
+];
+
+ctx.font = '700 12px "Inter", sans-serif';
+ctx.textAlign = 'center';
+ctx.textBaseline = 'middle';
+
+for (const lbl of labels) {
+const p = Mat4.projectPoint(mvp, lbl.pt[0], lbl.pt[1], lbl.pt[2], w, h);
+if (!p || !p.visible) continue;
+ctx.fillStyle = isLight ? 'rgba(255,255,255,0.85)' : 'rgba(15,23,42,0.78)';
+this.drawRoundedRect(ctx, p.x - 14, p.y - 10, 28, 20, 6);
+ctx.fill();
+ctx.fillStyle = lbl.color;
+ctx.fillText(lbl.text, p.x, p.y + 0.5);
+}
+
+// Origin (0, 0, 0) glowing ringed marker + pill label
+const p0 = Mat4.projectPoint(mvp, ox, oy, oz, w, h);
+if (p0 && p0.visible) {
+ctx.save();
+ctx.beginPath();
+ctx.arc(p0.x, p0.y, 7, 0, Math.PI * 2);
+ctx.fillStyle = isLight ? 'rgba(99, 102, 241, 0.22)' : 'rgba(250, 204, 21, 0.24)';
+ctx.fill();
+
+ctx.beginPath();
+ctx.arc(p0.x, p0.y, 4, 0, Math.PI * 2);
+ctx.fillStyle = isLight ? '#4f46e5' : '#fde047';
+ctx.fill();
+ctx.lineWidth = 1.5;
+ctx.strokeStyle = isLight ? '#ffffff' : '#0f172a';
+ctx.stroke();
+
+const tag = '(0, 0, 0)';
+ctx.font = '700 10.5px ui-monospace, SFMono-Regular, monospace';
+const tw = ctx.measureText(tag).width + 12;
+const bx = p0.x + 10;
+const by = p0.y - 11;
+ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.9)' : 'rgba(15, 23, 42, 0.86)';
+ctx.strokeStyle = isLight ? 'rgba(79, 70, 229, 0.45)' : 'rgba(250, 204, 21, 0.5)';
+ctx.lineWidth = 1;
+this.drawRoundedRect(ctx, bx, by, tw, 20, 6);
+ctx.fill();
+ctx.stroke();
+
+ctx.fillStyle = isLight ? '#1e1b4b' : '#fef08a';
+ctx.textAlign = 'left';
+ctx.textBaseline = 'middle';
+ctx.fillText(tag, bx + 6, by + 10.5);
+ctx.restore();
+}
+}
+
+// Discrete 3D vector tip labels
+if (st.showVectors && this.vectors && this.vectors.labels.length > 0) {
+ctx.save();
+ctx.font = '700 11px ui-monospace, SFMono-Regular, monospace';
+ctx.textAlign = 'left';
+ctx.textBaseline = 'middle';
+for (const lbl of this.vectors.labels) {
+const p = Mat4.projectPoint(mvp, lbl.world[0], lbl.world[1], lbl.world[2], w, h);
+if (!p || !p.visible) continue;
+const tw = ctx.measureText(lbl.text).width + 10;
+const bx = p.x + 8;
+const by = p.y - 9;
+ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.88)' : 'rgba(15, 23, 42, 0.84)';
+ctx.strokeStyle = lbl.color || '#38bdf8';
+ctx.lineWidth = 1;
+this.drawRoundedRect(ctx, bx, by, tw, 18, 5);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = lbl.color || (isLight ? '#0f172a' : '#f8fafc');
+ctx.fillText(lbl.text, bx + 5, by + 9.5);
+}
+ctx.restore();
+}
+
+// Probe Center Pinpoint, Snapped Vector Highlight & Coordinate Callout
+if (this.probe.enabled && (this.probe.hit || this.probe.vectorHit)) {
+const hit = this.probe.hit;
+const vh = this.probe.vectorHit;
+
+if (vh) {
+const p0 = Mat4.projectPoint(mvp, vh.p0[0], vh.p0[1], vh.p0[2], w, h);
+const p1 = Mat4.projectPoint(mvp, vh.p1[0], vh.p1[1], vh.p1[2], w, h);
+const anchor = (p1 && p1.visible) ? p1 : p0;
+
+if (anchor && anchor.visible) {
+ctx.save();
+if (p0 && p1 && p0.visible && p1.visible) {
+ctx.beginPath();
+ctx.moveTo(p0.x, p0.y);
+ctx.lineTo(p1.x, p1.y);
+ctx.strokeStyle = isLight ? 'rgba(245, 158, 11, 0.92)' : 'rgba(250, 204, 21, 0.95)';
+ctx.lineWidth = 3.2;
+ctx.lineCap = 'round';
+ctx.stroke();
+
+ctx.beginPath();
+ctx.arc(p0.x, p0.y, 4, 0, Math.PI * 2);
+ctx.fillStyle = '#fde047';
+ctx.fill();
+}
+
+ctx.beginPath();
+ctx.arc(anchor.x, anchor.y, 6, 0, Math.PI * 2);
+ctx.strokeStyle = isLight ? '#d97706' : '#fde047';
+ctx.lineWidth = 2;
+ctx.stroke();
+
+ctx.beginPath();
+ctx.arc(anchor.x, anchor.y, 3, 0, Math.PI * 2);
+ctx.fillStyle = '#ffffff';
+ctx.fill();
+
+const vecTxt = `${vh.label}: (${vh.vx.toFixed(2)}i, ${vh.vy.toFixed(2)}j, ${vh.vz.toFixed(2)}k)  |v|=${vh.mag.toFixed(2)}`;
+const posTxt = hit
+? `x: ${hit.math.x.toFixed(2)}  y: ${hit.math.y.toFixed(2)}  z: ${hit.math.z.toFixed(2)}`
+: `tail: (${vh.ox.toFixed(2)}, ${vh.oy.toFixed(2)}, ${vh.oz.toFixed(2)})`;
+
+ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
+const padX = 10;
+const boxW = Math.max(ctx.measureText(vecTxt).width, ctx.measureText(posTxt).width) + padX * 2;
+const boxH = 40;
+let bx = anchor.x + 14;
+let by = anchor.y - boxH - 10;
+if (bx + boxW > w - 10) bx = anchor.x - boxW - 14;
+if (bx < 10) bx = 10;
+if (by < 10) by = anchor.y + 14;
+if (by + boxH > h - 10) by = h - boxH - 10;
+
+ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.96)' : 'rgba(10, 16, 30, 0.93)';
+ctx.strokeStyle = isLight ? 'rgba(217, 119, 6, 0.8)' : 'rgba(250, 204, 21, 0.85)';
+ctx.lineWidth = 1.4;
+this.drawRoundedRect(ctx, bx, by, boxW, boxH, 7);
+ctx.fill();
+ctx.stroke();
+
+ctx.textAlign = 'left';
+ctx.textBaseline = 'middle';
+ctx.fillStyle = isLight ? '#b45309' : '#fef08a';
+ctx.fillText(vecTxt, bx + padX, by + 13);
+ctx.fillStyle = isLight ? '#334155' : '#bae6fd';
+ctx.fillText(posTxt, bx + padX, by + 28);
+ctx.restore();
+}
+} else if (hit) {
+const p = Mat4.projectPoint(mvp, hit.world[0], hit.world[1], hit.world[2], w, h);
+if (p && p.visible) {
+ctx.save();
+ctx.beginPath();
+ctx.arc(p.x, p.y, 3.4, 0, Math.PI * 2);
+ctx.fillStyle = '#ffffff';
+ctx.fill();
+ctx.lineWidth = 1.8;
+ctx.strokeStyle = '#0ea5e9';
+ctx.stroke();
+
+const txt = `x: ${hit.math.x.toFixed(2)} y: ${hit.math.y.toFixed(2)} z: ${hit.math.z.toFixed(2)}`;
+ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
+const padX = 9;
+const boxW = ctx.measureText(txt).width + padX * 2;
+const boxH = 24;
+let bx = p.x + 14;
+let by = p.y - boxH - 10;
+if (bx + boxW > w - 10) bx = p.x - boxW - 14;
+if (bx < 10) bx = 10;
+if (by < 10) by = p.y + 14;
+if (by + boxH > h - 10) by = h - boxH - 10;
+
+ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(10, 16, 30, 0.9)';
+ctx.strokeStyle = isLight ? 'rgba(2, 132, 199, 0.65)' : 'rgba(56, 189, 248, 0.72)';
+ctx.lineWidth = 1.2;
+this.drawRoundedRect(ctx, bx, by, boxW, boxH, 7);
+ctx.fill();
+ctx.stroke();
+
+ctx.fillStyle = isLight ? '#0f172a' : '#e0f2fe';
+ctx.textAlign = 'left';
+ctx.textBaseline = 'middle';
+ctx.fillText(txt, bx + padX, by + boxH * 0.5 + 0.5);
+ctx.restore();
+}
+}
+}
+}
+}

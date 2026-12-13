@@ -1,0 +1,80 @@
+/* =========================================================================
+LEFT PANEL HIDE / PIN CONTROLS
+========================================================================= */
+.panel-header-actions {
+display: inline-flex;
+align-items: center;
+gap: 5px;
+flex-shrink: 0;
+}
+
+.panel-action-btn {
+appearance: none;
+width: 28px;
+height: 28px;
+border-radius: var(--radius-sm);
+border: 1px solid var(--border);
+background: rgba(255, 255, 255, 0.04);
+color: var(--text-secondary);
+display: grid;
+place-items: center;
+cursor: pointer;
+transition: all 0.15s ease;
+}
+
+.panel-action-btn:hover {
+color: var(--text-primary);
+background: var(--bg-hover);
+border-color: rgba(129, 140, 248, 0.5);
+}
+
+.panel-action-btn.active {
+color: #c7d2fe;
+background: rgba(99, 102, 241, 0.24);
+border-color: rgba(129, 140, 248, 0.6);
+}
+
+.panel-action-btn svg {
+width: 14px;
+height: 14px;
+}
+
+.app-shell.panel-hidden {
+grid-template-columns: minmax(0, 1fr);
+}
+
+.app-shell.panel-hidden .control-panel {
+display: none;
+}
+
+.app-shell.panel-unpinned {
+grid-template-columns: minmax(0, 1fr);
+}
+
+.app-shell.panel-unpinned:not(.panel-hidden) .control-panel {
+position: fixed;
+top: 0;
+left: 0;
+bottom: 0;
+width: 360px;
+max-width: 90vw;
+z-index: 30;
+box-shadow: 12px 0 36px rgba(0, 0, 0, 0.55);
+}
+
+@media (max-width: 899px) {
+.app-shell.panel-hidden .viewport,
+.app-shell.panel-unpinned .viewport {
+flex: 1 1 100%;
+height: 100dvh;
+}
+
+.app-shell.panel-unpinned:not(.panel-hidden) .control-panel {
+top: auto;
+right: 0;
+width: 100%;
+max-width: 100%;
+height: 52dvh;
+box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.55);
+}
+}

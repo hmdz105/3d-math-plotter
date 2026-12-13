@@ -1,0 +1,362 @@
+/* =========================================================================
+3D VIEWPORT & FLOATING TOOLBARS
+========================================================================= */
+.viewport {
+position: relative;
+z-index: 1;
+width: 100%;
+height: 100%;
+min-width: 0;
+min-height: 0;
+overflow: hidden;
+background: #070b14;
+user-select: none;
+-webkit-user-select: none;
+touch-action: none;
+}
+
+.viewport.light-theme {
+background: #f1f5f9;
+}
+
+.viewport canvas {
+position: absolute;
+inset: 0;
+width: 100%;
+height: 100%;
+display: block;
+}
+
+#glCanvas {
+z-index: 1;
+cursor: grab;
+}
+#glCanvas:active {
+cursor: grabbing;
+}
+#glCanvas.probe-cursor {
+cursor: crosshair;
+}
+
+#overlayCanvas {
+z-index: 2;
+pointer-events: none;
+}
+
+/* Top-Left: HUD + Probe & PNG buttons */
+.viewport-top-left {
+position: absolute;
+top: 12px;
+left: 12px;
+z-index: 5;
+display: flex;
+flex-direction: column;
+align-items: flex-start;
+gap: 8px;
+pointer-events: none;
+}
+
+.hud-pill {
+pointer-events: auto;
+display: flex;
+flex-wrap: wrap;
+align-items: center;
+gap: 8px;
+padding: 5px 10px;
+border-radius: 999px;
+background: rgba(15, 23, 42, 0.72);
+border: 1px solid rgba(148, 163, 184, 0.22);
+backdrop-filter: blur(10px);
+-webkit-backdrop-filter: blur(10px);
+font-family: var(--font-mono);
+font-size: 11px;
+color: #cbd5e1;
+box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.hud-pill strong {
+color: #f8fafc;
+font-weight: 700;
+}
+
+.hud-sep {
+opacity: 0.35;
+}
+
+.tool-pill-row {
+pointer-events: auto;
+display: flex;
+align-items: center;
+gap: 6px;
+}
+
+.vp-tool-btn {
+appearance: none;
+display: inline-flex;
+align-items: center;
+gap: 5px;
+padding: 5px 10px;
+border-radius: 999px;
+border: 1px solid rgba(148, 163, 184, 0.25);
+background: rgba(15, 23, 42, 0.76);
+color: #e2e8f0;
+backdrop-filter: blur(10px);
+-webkit-backdrop-filter: blur(10px);
+font-family: inherit;
+font-size: 11.5px;
+font-weight: 600;
+cursor: pointer;
+box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+transition: all 0.15s ease;
+}
+
+.vp-tool-btn:hover {
+background: rgba(30, 41, 59, 0.92);
+border-color: rgba(129, 140, 248, 0.6);
+transform: translateY(-1px);
+}
+
+.vp-tool-btn.active {
+background: rgba(14, 165, 233, 0.28);
+border-color: #38bdf8;
+color: #e0f2fe;
+box-shadow: 0 0 14px rgba(56, 189, 248, 0.38);
+}
+
+.vp-tool-btn svg {
+width: 13px;
+height: 13px;
+flex-shrink: 0;
+}
+
+/* Top-Right: Camera Presets */
+.camera-toolbar {
+position: absolute;
+top: 12px;
+right: 12px;
+z-index: 5;
+display: flex;
+align-items: center;
+gap: 4px;
+padding: 4px;
+border-radius: 999px;
+background: rgba(15, 23, 42, 0.74);
+border: 1px solid rgba(148, 163, 184, 0.22);
+backdrop-filter: blur(10px);
+-webkit-backdrop-filter: blur(10px);
+box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.cam-btn {
+appearance: none;
+border: 1px solid transparent;
+background: transparent;
+color: #cbd5e1;
+font-family: inherit;
+font-size: 11.5px;
+font-weight: 600;
+padding: 5px 9px;
+border-radius: 999px;
+cursor: pointer;
+transition: all 0.14s ease;
+}
+
+.cam-btn:hover {
+color: #fff;
+background: rgba(255, 255, 255, 0.08);
+}
+
+.cam-btn.active {
+color: #fff;
+background: rgba(99, 102, 241, 0.35);
+border-color: rgba(129, 140, 248, 0.65);
+}
+
+.shortcut-key {
+text-decoration: underline;
+text-underline-offset: 2px;
+text-decoration-color: rgba(129, 140, 248, 0.85);
+}
+
+/* Bottom-Center: Floating Cute Animation Toolbar + Shortcut Hint */
+.viewport-bottom-center {
+position: absolute;
+bottom: 14px;
+left: 50%;
+transform: translateX(-50%);
+z-index: 5;
+display: flex;
+flex-direction: column;
+align-items: center;
+gap: 6px;
+pointer-events: none;
+}
+
+.anim-toolbar {
+pointer-events: auto;
+display: inline-flex;
+align-items: center;
+gap: 4px;
+padding: 4px 6px;
+border-radius: 999px;
+background: rgba(15, 23, 42, 0.78);
+border: 1px solid rgba(148, 163, 184, 0.26);
+backdrop-filter: blur(12px);
+-webkit-backdrop-filter: blur(12px);
+box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+}
+
+.anim-btn {
+appearance: none;
+display: inline-flex;
+align-items: center;
+gap: 4px;
+border: 1px solid transparent;
+background: rgba(255, 255, 255, 0.04);
+color: #e2e8f0;
+font-family: inherit;
+font-size: 11px;
+font-weight: 600;
+padding: 5px 10px;
+border-radius: 999px;
+cursor: pointer;
+white-space: nowrap;
+transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.anim-btn:hover {
+background: rgba(255, 255, 255, 0.12);
+transform: translateY(-1px);
+}
+
+.anim-btn:active {
+transform: scale(0.95);
+}
+
+.anim-btn.active-play {
+background: rgba(52, 211, 153, 0.22);
+border-color: rgba(52, 211, 153, 0.65);
+color: #a7f3d0;
+box-shadow: 0 0 12px rgba(52, 211, 153, 0.28);
+}
+
+.anim-btn.active-pause {
+background: rgba(251, 191, 36, 0.2);
+border-color: rgba(251, 191, 36, 0.6);
+color: #fde68a;
+box-shadow: 0 0 12px rgba(251, 191, 36, 0.22);
+}
+
+.kbd-pulse {
+transform: scale(0.92) !important;
+box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.55) !important;
+}
+
+.kbd-hint-pill {
+display: inline-flex;
+align-items: center;
+gap: 6px;
+padding: 3px 10px;
+border-radius: 999px;
+background: rgba(15, 23, 42, 0.6);
+border: 1px solid rgba(148, 163, 184, 0.16);
+font-size: 10.5px;
+color: #94a3b8;
+backdrop-filter: blur(8px);
+-webkit-backdrop-filter: blur(8px);
+white-space: nowrap;
+}
+
+.kbd-hint-pill kbd {
+font-family: var(--font-mono);
+font-size: 9.5px;
+padding: 1px 4px;
+border-radius: 4px;
+background: rgba(255, 255, 255, 0.1);
+color: #e2e8f0;
+border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+/* Light Theme Overrides for Floating Viewport Controls */
+.viewport.light-theme .hud-pill,
+.viewport.light-theme .vp-tool-btn,
+.viewport.light-theme .camera-toolbar,
+.viewport.light-theme .anim-toolbar,
+.viewport.light-theme .kbd-hint-pill {
+background: rgba(255, 255, 255, 0.82);
+border-color: rgba(15, 23, 42, 0.14);
+color: #334155;
+box-shadow: 0 6px 20px rgba(15, 23, 42, 0.1);
+}
+
+.viewport.light-theme .hud-pill strong { color: #0f172a; }
+.viewport.light-theme .cam-btn,
+.viewport.light-theme .anim-btn { color: #1e293b; }
+.viewport.light-theme .cam-btn:hover,
+.viewport.light-theme .anim-btn:hover { background: rgba(15, 23, 42, 0.08); }
+.viewport.light-theme .cam-btn.active {
+background: rgba(99, 102, 241, 0.16);
+color: #4338ca;
+border-color: rgba(99, 102, 241, 0.45);
+}
+.viewport.light-theme .vp-tool-btn.active {
+background: rgba(14, 165, 233, 0.16);
+color: #0369a1;
+border-color: #0284c7;
+}
+.viewport.light-theme .anim-btn.active-play {
+background: rgba(16, 185, 129, 0.18);
+color: #047857;
+border-color: rgba(16, 185, 129, 0.55);
+}
+.viewport.light-theme .anim-btn.active-pause {
+background: rgba(245, 158, 11, 0.18);
+color: #b45309;
+border-color: rgba(245, 158, 11, 0.55);
+}
+.viewport.light-theme .kbd-hint-pill kbd {
+background: rgba(15, 23, 42, 0.08);
+color: #0f172a;
+border-color: rgba(15, 23, 42, 0.16);
+}
+
+/* Toast Notification */
+.toast {
+position: absolute;
+top: 56px;
+left: 50%;
+transform: translateX(-50%) translateY(-10px);
+z-index: 10;
+padding: 7px 14px;
+border-radius: 999px;
+background: rgba(15, 23, 42, 0.9);
+border: 1px solid rgba(99, 102, 241, 0.55);
+color: #eef2ff;
+font-size: 12px;
+font-weight: 600;
+opacity: 0;
+pointer-events: none;
+transition: opacity 0.2s ease, transform 0.2s ease;
+box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.toast.visible {
+opacity: 1;
+transform: translateX(-50%) translateY(0);
+}
+
+/* WebGL Fallback Notice */
+.webgl-error {
+position: absolute;
+inset: 0;
+z-index: 20;
+display: none;
+place-items: center;
+padding: 24px;
+background: #0b0f1a;
+color: #fecdd3;
+text-align: center;
+font-size: 14px;
+}
+.webgl-error.visible {
+display: grid;
+}

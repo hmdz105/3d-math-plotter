@@ -1,0 +1,65 @@
+export class KeyboardController {
+constructor(store, anim, camera, ui) {
+this.store = store;
+this.anim = anim;
+this.camera = camera;
+this.ui = ui;
+window.addEventListener('keydown', (e) => this.onKeyDown(e));
+}
+
+pulse(el) {
+if (!el) return;
+el.classList.remove('kbd-pulse');
+void el.offsetWidth;
+el.classList.add('kbd-pulse');
+setTimeout(() => el.classList.remove('kbd-pulse'), 160);
+}
+
+onKeyDown(e) {
+if (e.ctrlKey || e.metaKey || e.altKey) return;
+const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) {
+return;
+}
+
+if (e.code === 'Space') {
+e.preventDefault();
+const next = !this.store.get('playing');
+this.store.set({ playing: next });
+this.pulse(document.getElementById(next ? 'vpPlayBtn' : 'vpPauseBtn'));
+return;
+}
+if (e.code === 'ArrowLeft') {
+e.preventDefault();
+this.anim.stepTime(-1);
+this.pulse(document.getElementById('vpStepBackBtn'));
+return;
+}
+if (e.code === 'ArrowRight') {
+e.preventDefault();
+this.anim.stepTime(1);
+this.pulse(document.getElementById('vpStepFwdBtn'));
+return;
+}
+
+const key = e.key.toLowerCase();
+const viewMap = { i: 'iso', t: 'top', s: 'side', r: 'reset' };
+if (viewMap[key]) {
+e.preventDefault();
+this.camera.setPreset(viewMap[key]);
+this.pulse(document.querySelector(`#cameraToolbar .cam-btn[data-view="${viewMap[key]}"]`));
+return;
+}
+if (key === 'a') {
+e.preventDefault();
+this.store.set({ autoSpin: !this.store.get('autoSpin') });
+this.pulse(document.getElementById('autoSpinBtn'));
+return;
+}
+if (key === 'p') {
+e.preventDefault();
+this.ui._setProbe(!this.store.get('probeEnabled'));
+this.pulse(document.getElementById('probeToggleBtn'));
+}
+}
+}

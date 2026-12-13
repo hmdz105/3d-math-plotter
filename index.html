@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+ <meta charset="UTF-8" />
+ <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+ <title>3D Function Plotter — Z = f(x, y, t)</title>
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+ <div class="app-shell">
+ <!-- =====================================================================
+ LEFT CONTROL PANEL
+ ===================================================================== -->
+ <aside class="control-panel" aria-label="Plot Controls">
+ <header class="panel-header">
+ <div class="brand">
+ <div class="brand-icon">3D</div>
+ <div>
+ <div class="brand-title">3D Function Plotter</div>
+ <div class="brand-sub">Z = f(x, y, t) · WebGL</div>
+ </div>
+ </div>
+ <div class="panel-header-actions">
+ <button type="button" id="pinPanelBtn" class="panel-action-btn active" title="Unpin panel (float over viewport)" aria-pressed="true">
+ <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M12 17v5" />
+ <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+ </svg>
+ </button>
+ <button type="button" id="hidePanelBtn" class="panel-action-btn" title="Hide panel">
+ <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+ <polyline points="15 18 9 12 15 6" />
+ </svg>
+ </button>
+ </div>
+ </header>
+
+ <nav class="panel-tabs" role="tablist">
+ <button class="tab-btn active" data-tab="function" role="tab" aria-selected="true">Function</button>
+ <button class="tab-btn" data-tab="animate" role="tab" aria-selected="false">Animate</button>
+ <button class="tab-btn" data-tab="display" role="tab" aria-selected="false">Display</button>
+ <button class="tab-btn" data-tab="vectors" role="tab" aria-selected="false">Vectors</button>
+ </nav>
+
+ <div class="panel-body">
+ <!-- TAB 1: FUNCTION -->
+ <section class="tab-pane active" id="tab-function">
+ <div class="card">
+ <div class="card-title">
+ <span>Surface Equation</span>
+ <span class="eq-status-group">
+ <span id="latexModePill" class="latex-mode-pill" title="LaTeX input detected and parsed">LaTeX</span>
+ <span id="eqStatus" style="color: var(--success); font-size: 11px;">Valid</span>
+ </span>
+ </div>
+ <div class="eq-input-wrap" id="eqInputWrap">
+ <span class="eq-prefix">Z =</span>
+ <input
+ type="text"
+ id="equationInput"
+ class="eq-input"
+ placeholder="e.g. sin(r - t) or \frac{\sin(r - t)}{1 + r^2}"
+ spellcheck="false"
+ autocomplete="off"
+ autocapitalize="off"
+ aria-label="Function equation Z equals f of x, y, t (standard or LaTeX)"
+ />
+ </div>
+ <div class="latex-preview-box" id="latexPreviewBox">
+ <div class="latex-preview-header">
+ <span>LaTeX Preview</span>
+ <button type="button" id="copyTexBtn" class="copy-tex-btn" title="Copy LaTeX string">Copy TeX</button>
+ </div>
+ <div id="latexMathRender" class="latex-math-render"></div>
+ <div id="latexRawCode" class="latex-raw-code" aria-label="LaTeX source"></div>
+ </div>
+ <div id="errorBanner" class="error-banner" role="alert"></div>
+ </div>
+
+ <div class="card">
+ <div class="card-title"><span>Animated Presets</span></div>
+ <div class="preset-grid" id="presetGrid"></div>
+ </div>
+
+ <div class="card">
+ <div class="card-title"><span>Supported Syntax</span></div>
+ <div class="syntax-help">
+ Vars: <code>x</code> <code>y</code> <code>t</code> <code>r</code> (<code>sqrt(x^2+y^2)</code>)<br>
+ Consts: <code>pi</code> <code>e</code> &nbsp;|&nbsp; Ops: <code>+ - * / ^</code> (implicit mult)<br>
+ Funcs: <code>sin</code> <code>cos</code> <code>tan</code> <code>asin</code> <code>acos</code> <code>atan</code> <code>atan2</code> <code>sinh</code> <code>cosh</code> <code>tanh</code> <code>sqrt</code> <code>cbrt</code> <code>abs</code> <code>exp</code> <code>log</code> <code>ln</code> <code>pow</code> <code>min</code> <code>max</code> <code>floor</code> <code>ceil</code> <code>round</code> <code>sign</code><br>
+ LaTeX: <code>\frac{a}{b}</code> <code>\sqrt{x}</code> <code>\sin^2(x)</code> <code>\pi</code> <code>\cdot</code> <code>^{...}</code> <code>\left|x\right|</code>
+ </div>
+ </div>
+ </section>
+
+ <!-- TAB 2: ANIMATE -->
+ <section class="tab-pane" id="tab-animate">
+ <div class="card">
+ <div class="card-title"><span>Time Parameter (t)</span></div>
+ <div class="btn-row">
+ <button type="button" id="sidebarPlayBtn" class="btn btn-primary">❚❚ Pause</button>
+ <button type="button" id="resetTimeBtn" class="btn">Reset t</button>
+ </div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>Current t</span>
+ <span class="control-value" id="tValLabel">0.00</span>
+ </div>
+ <input type="range" id="tSlider" min="0" max="6.283" step="0.01" value="0" />
+ </div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>Playback Speed</span>
+ <span class="control-value" id="speedValLabel">1.0×</span>
+ </div>
+ <input type="range" id="speedSlider" min="0.1" max="4.0" step="0.1" value="1.0" />
+ </div>
+ <div class="control-row">
+ <div class="control-label"><span>Playback Mode</span></div>
+ <div class="segmented" id="loopModeSeg">
+ <button type="button" data-mode="loop" class="active">Loop</button>
+ <button type="button" data-mode="pingpong">Ping-Pong</button>
+ </div>
+ </div>
+ <div class="num-grid">
+ <div class="num-field">
+ <label for="tMinInput">t Min</label>
+ <input type="number" id="tMinInput" class="num-input" step="0.5" value="0" />
+ </div>
+ <div class="num-field">
+ <label for="tMaxInput">t Max</label>
+ <input type="number" id="tMaxInput" class="num-input" step="0.5" value="6.283" />
+ </div>
+ </div>
+ </div>
+ </section>
+
+ <!-- TAB 3: DISPLAY -->
+ <section class="tab-pane" id="tab-display">
+ <div class="card">
+ <div class="card-title"><span>Appearance</span></div>
+ <div class="control-row">
+ <div class="control-label"><span>Render Style</span></div>
+ <select id="renderStyleSelect" class="select-input">
+ <option value="surface-wire">Surface + Wireframe</option>
+ <option value="surface">Smooth Surface</option>
+ <option value="wireframe">Wireframe Only</option>
+ <option value="points">Point Cloud</option>
+ </select>
+ </div>
+ <div class="control-row">
+ <div class="control-label"><span>Color Palette</span></div>
+ <select id="colormapSelect" class="select-input">
+ <option value="viridis">Viridis (Perceptual)</option>
+ <option value="thermal">Thermal (FLIR Ironbow)</option>
+ <option value="plasma">Plasma</option>
+ <option value="inferno">Inferno</option>
+ <option value="ocean">Oceanic</option>
+ <option value="rainbow">Spectral Rainbow</option>
+ </select>
+ <div id="paletteSwatch" class="palette-swatch"></div>
+ </div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>Grid Resolution</span>
+ <span class="control-value" id="resValLabel">96 × 96</span>
+ </div>
+ <input type="range" id="resSlider" min="20" max="180" step="4" value="96" />
+ </div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>Surface Opacity</span>
+ <span class="control-value" id="opacityValLabel">95%</span>
+ </div>
+ <input type="range" id="opacitySlider" min="0.2" max="1" step="0.05" value="0.95" />
+ </div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>Specular Lighting</span>
+ <span class="control-value" id="lightValLabel">70%</span>
+ </div>
+ <input type="range" id="lightSlider" min="0" max="1" step="0.05" value="0.7" />
+ </div>
+ </div>
+
+ <div class="card">
+ <div class="card-title"><span>Domain &amp; Z-Scale</span></div>
+ <div class="num-grid">
+ <div class="num-field">
+ <label for="xMinInput">X Min</label>
+ <input type="number" id="xMinInput" class="num-input" step="1" value="-5" />
+ </div>
+ <div class="num-field">
+ <label for="xMaxInput">X Max</label>
+ <input type="number" id="xMaxInput" class="num-input" step="1" value="5" />
+ </div>
+ <div class="num-field">
+ <label for="yMinInput">Y Min</label>
+ <input type="number" id="yMinInput" class="num-input" step="1" value="-5" />
+ </div>
+ <div class="num-field">
+ <label for="yMaxInput">Y Max</label>
+ <input type="number" id="yMaxInput" class="num-input" step="1" value="5" />
+ </div>
+ </div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>Z Vertical Scale</span>
+ <span class="control-value" id="zScaleValLabel">1.0×</span>
+ </div>
+ <input type="range" id="zScaleSlider" min="0.2" max="3.0" step="0.1" value="1.0" />
+ </div>
+ </div>
+
+ <div class="card">
+ <div class="card-title"><span>Guides &amp; Theme</span></div>
+ <div class="switch-row">
+ <span>Show Axes &amp; Origin (0,0,0)</span>
+ <label class="switch">
+ <input type="checkbox" id="showAxesToggle" checked />
+ <span class="switch-slider"></span>
+ </label>
+ </div>
+ <div class="switch-row">
+ <span>Show Base Grid</span>
+ <label class="switch">
+ <input type="checkbox" id="showGridToggle" checked />
+ <span class="switch-slider"></span>
+ </label>
+ </div>
+ <div class="control-row">
+ <div class="control-label"><span>Canvas Theme</span></div>
+ <div class="segmented" id="themeSeg">
+ <button type="button" data-theme="dark" class="active">Dark</button>
+ <button type="button" data-theme="light">Light</button>
+ </div>
+ </div>
+ </div>
+ </section>
+
+ <!-- TAB 4: VECTORS -->
+ <section class="tab-pane" id="tab-vectors">
+ <div class="card">
+ <div class="card-title"><span>Vector Plotter</span></div>
+ <div class="switch-row">
+ <span>Show Vectors</span>
+ <label class="switch">
+ <input type="checkbox" id="showVectorsToggle" />
+ <span class="switch-slider"></span>
+ </label>
+ </div>
+ <div class="switch-row">
+ <span>Show Surface Z = f(x,y,t)</span>
+ <label class="switch">
+ <input type="checkbox" id="showSurfaceToggle" checked />
+ <span class="switch-slider"></span>
+ </label>
+ </div>
+ <div class="control-row">
+ <div class="control-label"><span>Plot Mode</span></div>
+ <div class="segmented" id="vectorModeSeg" style="grid-template-columns: repeat(3, 1fr);">
+ <button type="button" data-mode="discrete" class="active">Discrete</button>
+ <button type="button" data-mode="field">Field</button>
+ <button type="button" data-mode="gradient">Gradient</button>
+ </div>
+ </div>
+ </div>
+
+ <!-- Discrete Vectors Card -->
+ <div class="card" id="vecDiscreteCard">
+ <div class="card-title"><span>Add 3D Vector</span></div>
+ <div class="vec-label-row">
+ <div class="num-field">
+ <label for="vecLabelInput">Label</label>
+ <input type="text" id="vecLabelInput" class="num-input" value="v" maxlength="14" />
+ </div>
+ <div class="num-field">
+ <label for="vecColorInput">Color</label>
+ <input type="color" id="vecColorInput" class="vec-color-input" value="#38bdf8" />
+ </div>
+ </div>
+ <div class="control-row">
+ <div class="control-label"><span>Components (supports math &amp; t)</span></div>
+ <div class="vec-grid-3">
+ <div class="num-field">
+ <label for="vecVxInput">Vx</label>
+ <input type="text" id="vecVxInput" class="num-input" value="2*cos(t)" spellcheck="false" />
+ </div>
+ <div class="num-field">
+ <label for="vecVyInput">Vy</label>
+ <input type="text" id="vecVyInput" class="num-input" value="2*sin(t)" spellcheck="false" />
+ </div>
+ <div class="num-field">
+ <label for="vecVzInput">Vz</label>
+ <input type="text" id="vecVzInput" class="num-input" value="1.5" spellcheck="false" />
+ </div>
+ </div>
+ </div>
+ <div class="control-row">
+ <div class="control-label"><span>Tail Origin</span></div>
+ <div class="vec-grid-3">
+ <div class="num-field">
+ <label for="vecOxInput">Ox</label>
+ <input type="text" id="vecOxInput" class="num-input" value="0" spellcheck="false" />
+ </div>
+ <div class="num-field">
+ <label for="vecOyInput">Oy</label>
+ <input type="text" id="vecOyInput" class="num-input" value="0" spellcheck="false" />
+ </div>
+ <div class="num-field">
+ <label for="vecOzInput">Oz</label>
+ <input type="text" id="vecOzInput" class="num-input" value="0" spellcheck="false" />
+ </div>
+ </div>
+ </div>
+ <div id="vecErrorBanner" class="error-banner" role="alert"></div>
+ <div class="btn-row">
+ <button type="button" id="addVectorBtn" class="btn btn-primary">+ Add Vector</button>
+ <button type="button" id="clearVectorsBtn" class="btn">Clear</button>
+ </div>
+ <div class="switch-row">
+ <span>Show Component Projections</span>
+ <label class="switch">
+ <input type="checkbox" id="vecProjToggle" />
+ <span class="switch-slider"></span>
+ </label>
+ </div>
+ <div class="card-title" style="margin-top:2px;"><span>Quick Presets</span></div>
+ <div class="preset-grid" id="vecDiscretePresets">
+ <button type="button" class="preset-btn" data-vpreset="basis">
+ <span class="preset-name">Basis (i, j, k)</span>
+ <span class="preset-formula">Unit orthogonal triad</span>
+ </button>
+ <button type="button" class="preset-btn" data-vpreset="rotating">
+ <span class="preset-name">Rotating Vector</span>
+ <span class="preset-formula">(2cos t, 2sin t, 1.5)</span>
+ </button>
+ <button type="button" class="preset-btn" data-vpreset="cross">
+ <span class="preset-name">Cross Product</span>
+ <span class="preset-formula">a, b &amp; a &times; b</span>
+ </button>
+ <button type="button" class="preset-btn" data-vpreset="helix">
+ <span class="preset-name">Helix Tangent</span>
+ <span class="preset-formula">Position + velocity</span>
+ </button>
+ </div>
+ <div class="card-title" style="margin-top:2px;"><span>Active Vectors</span></div>
+ <div id="vecList" class="vec-list"></div>
+ </div>
+
+ <!-- 3D Vector Field Card -->
+ <div class="card" id="vecFieldCard" style="display:none;">
+ <div class="card-title"><span>3D Vector Field F(x, y, z, t)</span></div>
+ <div class="vec-eq-row">
+ <span class="eq-prefix">Fx =</span>
+ <input type="text" id="vfFxInput" class="eq-input" value="-y" spellcheck="false" autocomplete="off" />
+ </div>
+ <div class="vec-eq-row">
+ <span class="eq-prefix">Fy =</span>
+ <input type="text" id="vfFyInput" class="eq-input" value="x" spellcheck="false" autocomplete="off" />
+ </div>
+ <div class="vec-eq-row">
+ <span class="eq-prefix">Fz =</span>
+ <input type="text" id="vfFzInput" class="eq-input" value="0.4*sin(t)" spellcheck="false" autocomplete="off" />
+ </div>
+ <div id="vfErrorBanner" class="error-banner" role="alert"></div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>Grid Density</span>
+ <span class="control-value" id="vfDensityVal">8 &times; 8 &times; 8 (512)</span>
+ </div>
+ <input type="range" id="vfDensitySlider" min="3" max="14" step="1" value="8" />
+ </div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>Arrow Scale</span>
+ <span class="control-value" id="vfScaleVal">0.8&times;</span>
+ </div>
+ <input type="range" id="vfScaleSlider" min="0.2" max="2.0" step="0.1" value="0.8" />
+ </div>
+ <div class="switch-row">
+ <span>Normalize Length</span>
+ <label class="switch">
+ <input type="checkbox" id="vfNormToggle" checked />
+ <span class="switch-slider"></span>
+ </label>
+ </div>
+ <div class="card-title" style="margin-top:2px;"><span>Field Presets</span></div>
+ <div class="preset-grid" id="vecFieldPresets">
+ <button type="button" class="preset-btn" data-fpreset="swirl">
+ <span class="preset-name">Swirl Vortex</span>
+ <span class="preset-formula">(-y, x, 0.4sin t)</span>
+ </button>
+ <button type="button" class="preset-btn" data-fpreset="radial">
+ <span class="preset-name">Radial Source</span>
+ <span class="preset-formula">(x, y, z) * cos(t)</span>
+ </button>
+ <button type="button" class="preset-btn" data-fpreset="saddle">
+ <span class="preset-name">3D Saddle</span>
+ <span class="preset-formula">(x, -y, 0.5*z)</span>
+ </button>
+ <button type="button" class="preset-btn" data-fpreset="wave">
+ <span class="preset-name">Wave Curl</span>
+ <span class="preset-formula">(sin(y-t), cos(x), z)</span>
+ </button>
+ </div>
+ </div>
+
+ <!-- Surface Gradient Field Card -->
+ <div class="card" id="vecGradCard" style="display:none;">
+ <div class="card-title"><span>Surface Gradient &nabla;f(x, y, t)</span></div>
+ <div class="syntax-help">
+ Plots <code>&nabla;f = (&part;f/&part;x, &part;f/&part;y)</code> of the active surface equation <code>Z = f(x, y, t)</code>.
+ </div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>Grid Density</span>
+ <span class="control-value" id="gradDensityVal">14 &times; 14 (196)</span>
+ </div>
+ <input type="range" id="gradDensitySlider" min="4" max="24" step="1" value="14" />
+ </div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>Arrow Scale</span>
+ <span class="control-value" id="gradScaleVal">0.85&times;</span>
+ </div>
+ <input type="range" id="gradScaleSlider" min="0.2" max="2.0" step="0.05" value="0.85" />
+ </div>
+ <div class="switch-row">
+ <span>Place on Surface</span>
+ <label class="switch">
+ <input type="checkbox" id="gradOnSurfaceToggle" checked />
+ <span class="switch-slider"></span>
+ </label>
+ </div>
+ <div class="switch-row">
+ <span>Normalize Length</span>
+ <label class="switch">
+ <input type="checkbox" id="gradNormToggle" checked />
+ <span class="switch-slider"></span>
+ </label>
+ </div>
+ </div>
+ </section>
+ </div>
+ </aside>
+
+ <!-- =====================================================================
+ RIGHT 3D WEBGL VIEWPORT
+ ===================================================================== -->
+ <main class="viewport" id="viewport">
+ <canvas id="glCanvas"></canvas>
+ <canvas id="overlayCanvas"></canvas>
+
+ <!-- Top-Left: HUD & Tools (Probe + PNG Export) -->
+ <div class="viewport-top-left">
+ <div class="hud-pill" id="hudPill">
+ <span id="hudGlVer">WebGL</span>
+ <span class="hud-sep">|</span>
+ <span><strong id="hudFps">60</strong> FPS</span>
+ <span class="hud-sep">|</span>
+ <span><strong id="hudVerts">0</strong> verts</span>
+ <span class="hud-sep">|</span>
+ <span>t = <strong id="hudT">0.00</strong></span>
+ </div>
+
+ <div class="tool-pill-row">
+ <button type="button" id="showPanelBtn" class="vp-tool-btn" title="Show / Hide Control Panel" style="display:none;">
+ <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+ <rect x="3" y="3" width="18" height="18" rx="2" />
+ <line x1="9" y1="3" x2="9" y2="21" />
+ </svg>
+ <span>Controls</span>
+ </button>
+
+ <button type="button" id="probeToggleBtn" class="vp-tool-btn" title="Toggle Surface Probe (P)">
+ <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+ <circle cx="12" cy="12" r="7" />
+ <line x1="12" y1="2" x2="12" y2="6" />
+ <line x1="12" y1="18" x2="12" y2="22" />
+ <line x1="2" y1="12" x2="6" y2="12" />
+ <line x1="18" y1="12" x2="22" y2="12" />
+ <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+ </svg>
+ <span><span class="shortcut-key">P</span>robe</span>
+ </button>
+
+ <button type="button" id="pngExportBtn" class="vp-tool-btn" title="Download High-Res PNG Screenshot">
+ <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+ <circle cx="12" cy="13" r="4" />
+ </svg>
+ <span>PNG</span>
+ </button>
+ </div>
+ </div>
+
+ <!-- Top-Right: Camera View Presets -->
+ <div class="camera-toolbar" id="cameraToolbar">
+ <button type="button" class="cam-btn" data-view="iso" title="Isometric View (I)"><span class="shortcut-key">I</span>so</button>
+ <button type="button" class="cam-btn" data-view="top" title="Top View (T)"><span class="shortcut-key">T</span>op</button>
+ <button type="button" class="cam-btn" data-view="side" title="Side View (S)"><span class="shortcut-key">S</span>ide</button>
+ <button type="button" class="cam-btn" data-view="reset" title="Reset Camera (R)"><span class="shortcut-key">R</span>eset</button>
+ <button type="button" class="cam-btn" data-view="auto" id="autoSpinBtn" title="Toggle Auto-Rotate (A)"><span class="shortcut-key">A</span>uto</button>
+ </div>
+
+ <!-- Bottom-Center: Floating Animation Toolbar + Shortcut Hint -->
+ <div class="viewport-bottom-center">
+ <div class="anim-toolbar" id="animToolbar">
+ <button type="button" id="vpStepBackBtn" class="anim-btn" title="Step Backward 0.1s (←)">« Step</button>
+ <button type="button" id="vpPlayBtn" class="anim-btn active-play" title="Animate (Space)">▶ Animate</button>
+ <button type="button" id="vpPauseBtn" class="anim-btn" title="Pause (Space)">❚❚ Pause</button>
+ <button type="button" id="vpStepFwdBtn" class="anim-btn" title="Step Forward 0.1s (→)">Step »</button>
+ </div>
+ <div class="kbd-hint-pill">
+ <kbd>Space</kbd> Play/Pause · <kbd>←</kbd>/<kbd>→</kbd> Step · <kbd>I</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>R</kbd> <kbd>A</kbd> View · <kbd>P</kbd> Probe
+ </div>
+ </div>
+
+ <div id="toast" class="toast"></div>
+ <div id="webglError" class="webgl-error">
+ WebGL is not supported or is disabled in this browser. Please enable hardware acceleration to view the 3D plot.
+ </div>
+ </main>
+ </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,700 @@
+import { MathEngine } from '../math/mathEngine.js';
+import { ColorPalettes } from '../render/colorPalettes.js';
+
+/* =========================================================================
+11. UI CONTROLLER & KEYBOARD CONTROLLER
+========================================================================= */
+export class UIController {
+constructor(bus, store, math, latex, renderer, camera, anim, probe, exporter, vectorEngine = null) {
+this.bus = bus;
+this.store = store;
+this.math = math;
+this.latex = latex;
+this.renderer = renderer;
+this.camera = camera;
+this.anim = anim;
+this.probe = probe;
+this.exporter = exporter;
+this.vectors = vectorEngine;
+this.toastTimer = null;
+this.lastValidTex = '';
+
+this.bindTabs();
+this.bindEquationAndPresets();
+this.bindAnimationControls();
+this.bindDisplayControls();
+this.bindVectorControls();
+this.bindPanelControls();
+this.bindViewportInteractions();
+this.bindHud();
+this.syncInitialUI();
+}
+
+showToast(msg) {
+const el = document.getElementById('toast');
+el.textContent = msg;
+el.classList.add('visible');
+clearTimeout(this.toastTimer);
+this.toastTimer = setTimeout(() => el.classList.remove('visible'), 1700);
+}
+
+bindTabs() {
+const btns = document.querySelectorAll('.tab-btn');
+const panes = document.querySelectorAll('.tab-pane');
+btns.forEach(btn => {
+btn.addEventListener('click', () => {
+const target = btn.dataset.tab;
+btns.forEach(b => {
+b.classList.toggle('active', b === btn);
+b.setAttribute('aria-selected', String(b === btn));
+});
+panes.forEach(p => p.classList.toggle('active', p.id === `tab-${target}`));
+});
+});
+}
+
+bindEquationAndPresets() {
+const eqInput = document.getElementById('equationInput');
+const eqWrap = document.getElementById('eqInputWrap');
+const eqStatus = document.getElementById('eqStatus');
+const latexModePill = document.getElementById('latexModePill');
+const latexRender = document.getElementById('latexMathRender');
+const latexRawCode = document.getElementById('latexRawCode');
+const copyTexBtn = document.getElementById('copyTexBtn');
+const errBanner = document.getElementById('errorBanner');
+const presetGrid = document.getElementById('presetGrid');
+
+const applyEquation = (raw, presetId = null) => {
+if (latexModePill) {
+latexModePill.classList.toggle('visible', MathEngine.isLatexInput(raw));
+}
+try {
+this.math.compile(raw);
+eqWrap.classList.remove('invalid');
+eqStatus.textContent = 'Valid';
+eqStatus.style.color = 'var(--success)';
+errBanner.classList.remove('visible');
+latexRender.classList.remove('dimmed');
+latexRender.innerHTML = this.latex.toHTML(raw);
+this.lastValidTex = this.latex.toLatex(raw);
+if (latexRawCode) {
+latexRawCode.classList.remove('dimmed');
+latexRawCode.textContent = this.lastValidTex;
+}
+this.store.set({ equation: raw });
+
+presetGrid.querySelectorAll('.preset-btn').forEach(b => {
+b.classList.toggle('active', presetId ? b.dataset.id === presetId : b.dataset.expr === raw);
+});
+} catch (err) {
+eqWrap.classList.add('invalid');
+eqStatus.textContent = 'Error';
+eqStatus.style.color = 'var(--danger)';
+errBanner.textContent = err.message;
+errBanner.classList.add('visible');
+latexRender.classList.add('dimmed');
+if (latexRawCode) latexRawCode.classList.add('dimmed');
+}
+};
+
+presetGrid.innerHTML = '';
+for (const p of MathEngine.PRESETS) {
+const btn = document.createElement('button');
+btn.type = 'button';
+btn.className = 'preset-btn';
+btn.dataset.id = p.id;
+btn.dataset.expr = p.expr;
+btn.innerHTML = `<span class="preset-name">${p.name}</span><span class="preset-formula">${p.expr}</span>`;
+btn.addEventListener('click', () => {
+eqInput.value = p.expr;
+applyEquation(p.expr, p.id);
+});
+presetGrid.appendChild(btn);
+}
+
+eqInput.addEventListener('input', () => applyEquation(eqInput.value));
+
+copyTexBtn.addEventListener('click', () => {
+if (!this.lastValidTex) return;
+const ta = document.createElement('textarea');
+ta.value = this.lastValidTex;
+ta.style.position = 'fixed';
+ta.style.opacity = '0';
+document.body.appendChild(ta);
+ta.select();
+try {
+document.execCommand('copy');
+this.showToast('Copied LaTeX to clipboard');
+} catch (_) {
+this.showToast('Unable to copy');
+}
+document.body.removeChild(ta);
+});
+
+this._applyEquation = applyEquation;
+}
+
+bindAnimationControls() {
+const sidebarPlayBtn = document.getElementById('sidebarPlayBtn');
+const resetTimeBtn = document.getElementById('resetTimeBtn');
+const tSlider = document.getElementById('tSlider');
+const tValLabel = document.getElementById('tValLabel');
+const speedSlider = document.getElementById('speedSlider');
+const speedValLabel = document.getElementById('speedValLabel');
+const tMinInput = document.getElementById('tMinInput');
+const tMaxInput = document.getElementById('tMaxInput');
+const loopModeSeg = document.getElementById('loopModeSeg');
+
+const vpPlayBtn = document.getElementById('vpPlayBtn');
+const vpPauseBtn = document.getElementById('vpPauseBtn');
+const vpStepBackBtn = document.getElementById('vpStepBackBtn');
+const vpStepFwdBtn = document.getElementById('vpStepFwdBtn');
+
+sidebarPlayBtn.addEventListener('click', () => {
+this.store.set({ playing: !this.store.get('playing') });
+});
+vpPlayBtn.addEventListener('click', () => this.store.set({ playing: true }));
+vpPauseBtn.addEventListener('click', () => this.store.set({ playing: false }));
+vpStepBackBtn.addEventListener('click', () => this.anim.stepTime(-1));
+vpStepFwdBtn.addEventListener('click', () => this.anim.stepTime(1));
+
+resetTimeBtn.addEventListener('click', () => {
+this.store.set({ t: this.store.get('tMin') });
+});
+
+tSlider.addEventListener('input', () => {
+this.store.set({ t: parseFloat(tSlider.value) });
+});
+
+speedSlider.addEventListener('input', () => {
+const v = parseFloat(speedSlider.value);
+speedValLabel.textContent = `${v.toFixed(1)}×`;
+this.store.set({ speed: v });
+});
+
+const updateTRange = () => {
+const mn = parseFloat(tMinInput.value);
+const mx = parseFloat(tMaxInput.value);
+if (Number.isFinite(mn) && Number.isFinite(mx) && mx > mn) {
+tSlider.min = mn;
+tSlider.max = mx;
+this.store.set({ tMin: mn, tMax: mx, t: Math.max(mn, Math.min(mx, this.store.get('t'))) });
+}
+};
+tMinInput.addEventListener('change', updateTRange);
+tMaxInput.addEventListener('change', updateTRange);
+
+loopModeSeg.querySelectorAll('button').forEach(btn => {
+btn.addEventListener('click', () => {
+loopModeSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+this.store.set({ loopMode: btn.dataset.mode });
+});
+});
+
+this.bus.on('state:playing', (playing) => {
+sidebarPlayBtn.textContent = playing ? '❚❚ Pause' : '▶ Animate';
+vpPlayBtn.classList.toggle('active-play', playing);
+vpPauseBtn.classList.toggle('active-pause', !playing);
+});
+
+this.bus.on('state:t', (t) => {
+tSlider.value = t;
+tValLabel.textContent = t.toFixed(2);
+document.getElementById('hudT').textContent = t.toFixed(2);
+});
+}
+
+bindDisplayControls() {
+const renderStyleSelect = document.getElementById('renderStyleSelect');
+const colormapSelect = document.getElementById('colormapSelect');
+const paletteSwatch = document.getElementById('paletteSwatch');
+const resSlider = document.getElementById('resSlider');
+const resValLabel = document.getElementById('resValLabel');
+const opacitySlider = document.getElementById('opacitySlider');
+const opacityValLabel = document.getElementById('opacityValLabel');
+const lightSlider = document.getElementById('lightSlider');
+const lightValLabel = document.getElementById('lightValLabel');
+const zScaleSlider = document.getElementById('zScaleSlider');
+const zScaleValLabel = document.getElementById('zScaleValLabel');
+const showAxesToggle = document.getElementById('showAxesToggle');
+const showGridToggle = document.getElementById('showGridToggle');
+const themeSeg = document.getElementById('themeSeg');
+const viewport = document.getElementById('viewport');
+
+const updateSwatch = (name) => {
+paletteSwatch.style.background = ColorPalettes.toCssGradient(name);
+};
+
+renderStyleSelect.addEventListener('change', () => this.store.set({ renderStyle: renderStyleSelect.value }));
+colormapSelect.addEventListener('change', () => {
+updateSwatch(colormapSelect.value);
+this.store.set({ colormap: colormapSelect.value });
+});
+updateSwatch(this.store.get('colormap'));
+
+resSlider.addEventListener('input', () => {
+const v = parseInt(resSlider.value, 10);
+resValLabel.textContent = `${v} × ${v}`;
+this.store.set({ resolution: v });
+});
+
+opacitySlider.addEventListener('input', () => {
+const v = parseFloat(opacitySlider.value);
+opacityValLabel.textContent = `${Math.round(v * 100)}%`;
+this.store.set({ opacity: v });
+});
+
+lightSlider.addEventListener('input', () => {
+const v = parseFloat(lightSlider.value);
+lightValLabel.textContent = `${Math.round(v * 100)}%`;
+this.store.set({ lighting: v });
+});
+
+zScaleSlider.addEventListener('input', () => {
+const v = parseFloat(zScaleSlider.value);
+zScaleValLabel.textContent = `${v.toFixed(1)}×`;
+this.store.set({ zScale: v });
+});
+
+const bindNum = (id, key) => {
+const el = document.getElementById(id);
+el.addEventListener('change', () => {
+const v = parseFloat(el.value);
+if (Number.isFinite(v)) this.store.set({ [key]: v });
+});
+};
+bindNum('xMinInput', 'xMin');
+bindNum('xMaxInput', 'xMax');
+bindNum('yMinInput', 'yMin');
+bindNum('yMaxInput', 'yMax');
+
+showAxesToggle.addEventListener('change', () => this.store.set({ showAxes: showAxesToggle.checked }));
+showGridToggle.addEventListener('change', () => this.store.set({ showGrid: showGridToggle.checked }));
+
+themeSeg.querySelectorAll('button').forEach(btn => {
+btn.addEventListener('click', () => {
+themeSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+const theme = btn.dataset.theme;
+viewport.classList.toggle('light-theme', theme === 'light');
+this.store.set({ theme });
+});
+});
+}
+
+bindVectorControls() {
+if (!this.vectors) return;
+const showVectorsToggle = document.getElementById('showVectorsToggle');
+const showSurfaceToggle = document.getElementById('showSurfaceToggle');
+const vectorModeSeg = document.getElementById('vectorModeSeg');
+const discreteCard = document.getElementById('vecDiscreteCard');
+const fieldCard = document.getElementById('vecFieldCard');
+const gradCard = document.getElementById('vecGradCard');
+
+const labelInput = document.getElementById('vecLabelInput');
+const colorInput = document.getElementById('vecColorInput');
+const vxInput = document.getElementById('vecVxInput');
+const vyInput = document.getElementById('vecVyInput');
+const vzInput = document.getElementById('vecVzInput');
+const oxInput = document.getElementById('vecOxInput');
+const oyInput = document.getElementById('vecOyInput');
+const ozInput = document.getElementById('vecOzInput');
+const addBtn = document.getElementById('addVectorBtn');
+const clearBtn = document.getElementById('clearVectorsBtn');
+const projToggle = document.getElementById('vecProjToggle');
+const vecErr = document.getElementById('vecErrorBanner');
+const vecList = document.getElementById('vecList');
+
+const vfFx = document.getElementById('vfFxInput');
+const vfFy = document.getElementById('vfFyInput');
+const vfFz = document.getElementById('vfFzInput');
+const vfErr = document.getElementById('vfErrorBanner');
+const vfDensitySlider = document.getElementById('vfDensitySlider');
+const vfDensityVal = document.getElementById('vfDensityVal');
+const vfScaleSlider = document.getElementById('vfScaleSlider');
+const vfScaleVal = document.getElementById('vfScaleVal');
+const vfNormToggle = document.getElementById('vfNormToggle');
+
+const gradDensitySlider = document.getElementById('gradDensitySlider');
+const gradDensityVal = document.getElementById('gradDensityVal');
+const gradScaleSlider = document.getElementById('gradScaleSlider');
+const gradScaleVal = document.getElementById('gradScaleVal');
+const gradOnSurfaceToggle = document.getElementById('gradOnSurfaceToggle');
+const gradNormToggle = document.getElementById('gradNormToggle');
+
+const bumpRev = () => this.store.set({ vectorRev: this.store.get('vectorRev') + 1 });
+const ensureVectorsVisible = () => {
+if (!this.store.get('showVectors')) {
+showVectorsToggle.checked = true;
+this.store.set({ showVectors: true });
+}
+};
+
+const renderVectorList = () => {
+const list = this.vectors.discreteVectors;
+const t = this.store.get('t');
+if (list.length === 0) {
+vecList.innerHTML = '<div class="vec-empty">No vectors yet. Add one above or choose a preset.</div>';
+return;
+}
+vecList.innerHTML = '';
+for (const v of list) {
+const ev = this.vectors.evaluateDiscrete(v, t);
+const row = document.createElement('div');
+row.className = `vec-item${v.visible ? '' : ' hidden-vec'}`;
+row.innerHTML = `
+<span class="vec-swatch" style="background:${v.color}"></span>
+<div class="vec-meta">
+<div class="vec-name">${v.label}</div>
+<div class="vec-coords">(${ev.vx.toFixed(2)}, ${ev.vy.toFixed(2)}, ${ev.vz.toFixed(2)}) |v|=${ev.mag.toFixed(2)}</div>
+</div>
+<div class="vec-actions">
+<button type="button" class="vec-icon-btn" data-act="toggle" title="Toggle visibility">${v.visible ? '●' : '○'}</button>
+<button type="button" class="vec-icon-btn danger" data-act="del" title="Remove vector">×</button>
+</div>
+`;
+row.querySelector('[data-act="toggle"]').addEventListener('click', () => {
+this.vectors.toggleVector(v.id);
+renderVectorList();
+bumpRev();
+});
+row.querySelector('[data-act="del"]').addEventListener('click', () => {
+this.vectors.removeVector(v.id);
+renderVectorList();
+bumpRev();
+});
+vecList.appendChild(row);
+}
+};
+
+showVectorsToggle.addEventListener('change', () => {
+this.store.set({ showVectors: showVectorsToggle.checked });
+});
+
+showSurfaceToggle.addEventListener('change', () => {
+this.store.set({ showSurface: showSurfaceToggle.checked });
+});
+
+vectorModeSeg.querySelectorAll('button').forEach(btn => {
+btn.addEventListener('click', () => {
+const mode = btn.dataset.mode;
+vectorModeSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+discreteCard.style.display = mode === 'discrete' ? '' : 'none';
+fieldCard.style.display = mode === 'field' ? '' : 'none';
+gradCard.style.display = mode === 'gradient' ? '' : 'none';
+if (mode === 'gradient') ensureVectorsVisible();
+this.store.set({ vectorMode: mode });
+});
+});
+
+addBtn.addEventListener('click', () => {
+try {
+this.vectors.addVector(
+labelInput.value,
+vxInput.value,
+vyInput.value,
+vzInput.value,
+oxInput.value,
+oyInput.value,
+ozInput.value,
+colorInput.value
+);
+vecErr.classList.remove('visible');
+ensureVectorsVisible();
+renderVectorList();
+bumpRev();
+this.showToast(`Added vector "${labelInput.value || 'v'}"`);
+} catch (err) {
+vecErr.textContent = err.message;
+vecErr.classList.add('visible');
+}
+});
+
+clearBtn.addEventListener('click', () => {
+this.vectors.clearVectors();
+renderVectorList();
+bumpRev();
+});
+
+projToggle.addEventListener('change', () => {
+this.store.set({ vectorShowProj: projToggle.checked });
+});
+
+document.querySelectorAll('#vecDiscretePresets .preset-btn').forEach(btn => {
+btn.addEventListener('click', () => {
+this.vectors.applyDiscretePreset(btn.dataset.vpreset);
+ensureVectorsVisible();
+renderVectorList();
+bumpRev();
+});
+});
+
+const applyFieldInputs = () => {
+try {
+this.vectors.setFieldExprs(vfFx.value, vfFy.value, vfFz.value);
+vfErr.classList.remove('visible');
+bumpRev();
+} catch (err) {
+vfErr.textContent = err.message;
+vfErr.classList.add('visible');
+}
+};
+vfFx.addEventListener('input', applyFieldInputs);
+vfFy.addEventListener('input', applyFieldInputs);
+vfFz.addEventListener('input', applyFieldInputs);
+
+vfDensitySlider.addEventListener('input', () => {
+const d = parseInt(vfDensitySlider.value, 10);
+vfDensityVal.textContent = `${d} × ${d} × ${d} (${(d * d * d).toLocaleString()})`;
+this.store.set({ vfDensity: d });
+});
+
+vfScaleSlider.addEventListener('input', () => {
+const sc = parseFloat(vfScaleSlider.value);
+vfScaleVal.textContent = `${sc.toFixed(1)}×`;
+this.store.set({ vfScale: sc });
+});
+
+vfNormToggle.addEventListener('change', () => {
+this.store.set({ vfNormalize: vfNormToggle.checked });
+});
+
+gradDensitySlider.addEventListener('input', () => {
+const d = parseInt(gradDensitySlider.value, 10);
+gradDensityVal.textContent = `${d} × ${d} (${(d * d).toLocaleString()})`;
+this.store.set({ gradDensity: d });
+});
+
+gradScaleSlider.addEventListener('input', () => {
+const sc = parseFloat(gradScaleSlider.value);
+gradScaleVal.textContent = `${sc.toFixed(2)}×`;
+this.store.set({ gradScale: sc });
+});
+
+gradOnSurfaceToggle.addEventListener('change', () => {
+this.store.set({ gradOnSurface: gradOnSurfaceToggle.checked });
+});
+
+gradNormToggle.addEventListener('change', () => {
+this.store.set({ gradNormalize: gradNormToggle.checked });
+});
+
+document.querySelectorAll('#vecFieldPresets .preset-btn').forEach(btn => {
+btn.addEventListener('click', () => {
+const p = this.vectors.applyFieldPreset(btn.dataset.fpreset);
+vfFx.value = p.fx;
+vfFy.value = p.fy;
+vfFz.value = p.fz;
+vfErr.classList.remove('visible');
+ensureVectorsVisible();
+bumpRev();
+});
+});
+
+// Refresh live evaluated magnitudes on HUD ticks when discrete vectors are active
+this.bus.on('hud:stats', () => {
+if (this.store.get('showVectors') && this.store.get('vectorMode') === 'discrete' && this.vectors.discreteVectors.length > 0) {
+renderVectorList();
+}
+});
+
+renderVectorList();
+}
+
+bindPanelControls() {
+const appShell = document.querySelector('.app-shell');
+const pinBtn = document.getElementById('pinPanelBtn');
+const hideBtn = document.getElementById('hidePanelBtn');
+const showBtn = document.getElementById('showPanelBtn');
+const glCanvas = document.getElementById('glCanvas');
+if (!appShell || !pinBtn || !hideBtn || !showBtn) return;
+
+const syncPanelUI = () => {
+const hidden = Boolean(this.store.get('panelHidden'));
+const pinned = this.store.get('panelPinned') !== false;
+
+appShell.classList.toggle('panel-hidden', hidden);
+appShell.classList.toggle('panel-unpinned', !pinned);
+
+pinBtn.classList.toggle('active', pinned);
+pinBtn.setAttribute('aria-pressed', String(pinned));
+pinBtn.title = pinned ? 'Unpin panel (float over viewport)' : 'Pin panel (dock beside viewport)';
+showBtn.style.display = hidden ? 'inline-flex' : 'none';
+};
+
+pinBtn.addEventListener('click', () => {
+const nextPinned = !(this.store.get('panelPinned') !== false);
+this.store.set({ panelPinned: nextPinned, panelHidden: false });
+this.showToast(nextPinned ? 'Panel pinned' : 'Panel unpinned (auto-hides on canvas click)');
+});
+
+hideBtn.addEventListener('click', () => {
+this.store.set({ panelHidden: true });
+});
+
+showBtn.addEventListener('click', () => {
+this.store.set({ panelHidden: false });
+});
+
+// When unpinned, interacting with the 3D viewport auto-hides the floating panel
+glCanvas.addEventListener('pointerdown', () => {
+if (this.store.get('panelPinned') === false && !this.store.get('panelHidden')) {
+this.store.set({ panelHidden: true });
+}
+});
+
+this.bus.on('state:panelHidden', syncPanelUI);
+this.bus.on('state:panelPinned', syncPanelUI);
+syncPanelUI();
+}
+
+bindViewportInteractions() {
+const viewport = document.getElementById('viewport');
+const canvas = document.getElementById('glCanvas');
+const camBtns = document.querySelectorAll('#cameraToolbar .cam-btn');
+const autoSpinBtn = document.getElementById('autoSpinBtn');
+const probeToggleBtn = document.getElementById('probeToggleBtn');
+const pngExportBtn = document.getElementById('pngExportBtn');
+
+const ro = new ResizeObserver((entries) => {
+for (const entry of entries) {
+const { width, height } = entry.contentRect;
+if (width > 0 && height > 0) {
+this.renderer.resize(width, height);
+}
+}
+});
+ro.observe(viewport);
+
+camBtns.forEach(btn => {
+btn.addEventListener('click', () => {
+const v = btn.dataset.view;
+if (v === 'auto') {
+this.store.set({ autoSpin: !this.store.get('autoSpin') });
+} else {
+this.camera.setPreset(v);
+}
+});
+});
+
+this.bus.on('state:autoSpin', (on) => {
+autoSpinBtn.classList.toggle('active', on);
+});
+
+const setProbe = (on) => {
+this.probe.enabled = on;
+if (!on) { this.probe.hit = null; this.probe.meshGeometry = null; this.probe.vectorHit = null; }
+probeToggleBtn.classList.toggle('active', on);
+canvas.classList.toggle('probe-cursor', on);
+this.store.set({ probeEnabled: on });
+};
+probeToggleBtn.addEventListener('click', () => setProbe(!this.probe.enabled));
+this._setProbe = setProbe;
+
+pngExportBtn.addEventListener('click', () => {
+this.exporter.exportPNG();
+this.showToast('High-res PNG downloaded');
+});
+
+let dragMode = null;
+let lastX = 0, lastY = 0;
+const activePointers = new Map();
+let lastPinchDist = null;
+
+const updateProbeCoords = (clientX, clientY) => {
+const rect = canvas.getBoundingClientRect();
+if (rect.width <= 0 || rect.height <= 0) return;
+const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+const ny = 1 - ((clientY - rect.top) / rect.height) * 2;
+this.probe.pointerNorm = { nx, ny };
+};
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+canvas.addEventListener('pointerdown', (e) => {
+canvas.setPointerCapture(e.pointerId);
+activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+if (activePointers.size === 1) {
+dragMode = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+lastX = e.clientX;
+lastY = e.clientY;
+if (this.probe.enabled) updateProbeCoords(e.clientX, e.clientY);
+} else if (activePointers.size === 2) {
+const pts = Array.from(activePointers.values());
+lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+dragMode = 'pinch';
+}
+});
+
+canvas.addEventListener('pointermove', (e) => {
+if (this.probe.enabled) updateProbeCoords(e.clientX, e.clientY);
+
+if (!activePointers.has(e.pointerId)) return;
+activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+if (dragMode === 'pinch' && activePointers.size === 2) {
+const pts = Array.from(activePointers.values());
+const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+if (lastPinchDist && dist > 1) {
+this.camera.zoom(lastPinchDist / dist);
+}
+lastPinchDist = dist;
+return;
+}
+
+const dx = e.clientX - lastX;
+const dy = e.clientY - lastY;
+lastX = e.clientX;
+lastY = e.clientY;
+
+if (dragMode === 'orbit') {
+this.camera.orbit(-dx * 0.0075, -dy * 0.0075);
+} else if (dragMode === 'pan') {
+this.camera.pan(dx, dy);
+}
+});
+
+const endPointer = (e) => {
+activePointers.delete(e.pointerId);
+if (activePointers.size === 0) {
+dragMode = null;
+lastPinchDist = null;
+} else if (activePointers.size === 1) {
+const pt = Array.from(activePointers.values())[0];
+lastX = pt.x; lastY = pt.y;
+dragMode = 'orbit';
+lastPinchDist = null;
+}
+};
+
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('pointerleave', () => {
+if (activePointers.size === 0) this.probe.pointerNorm = null;
+});
+
+canvas.addEventListener('wheel', (e) => {
+e.preventDefault();
+const factor = Math.exp(e.deltaY * 0.0011);
+this.camera.zoom(factor);
+}, { passive: false });
+}
+
+bindHud() {
+document.getElementById('hudGlVer').textContent = this.renderer.isWebGL2 ? 'WebGL2' : 'WebGL1';
+const fpsEl = document.getElementById('hudFps');
+const vertsEl = document.getElementById('hudVerts');
+const tEl = document.getElementById('hudT');
+
+this.bus.on('hud:stats', ({ fps, verts, t }) => {
+fpsEl.textContent = fps;
+vertsEl.textContent = verts.toLocaleString();
+tEl.textContent = t.toFixed(2);
+});
+}
+
+syncInitialUI() {
+const eqInput = document.getElementById('equationInput');
+eqInput.value = this.store.get('equation');
+this._applyEquation(eqInput.value, 'ripple');
+}
+}

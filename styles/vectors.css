@@ -1,0 +1,151 @@
+/* =========================================================================
+3D VECTOR PLOTTER SCOPED STYLES
+========================================================================= */
+.vec-grid-3 {
+display: grid;
+grid-template-columns: repeat(3, minmax(0, 1fr));
+gap: 6px;
+}
+
+.vec-label-row {
+display: grid;
+grid-template-columns: minmax(0, 1fr) 44px;
+gap: 8px;
+align-items: end;
+}
+
+.vec-color-input {
+width: 100%;
+height: 31px;
+padding: 2px;
+border-radius: var(--radius-sm);
+border: 1px solid var(--border-strong);
+background: var(--bg-input);
+cursor: pointer;
+}
+
+.vec-list {
+display: flex;
+flex-direction: column;
+gap: 6px;
+max-height: 210px;
+overflow-y: auto;
+scrollbar-width: thin;
+scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+}
+
+.vec-item {
+display: flex;
+align-items: center;
+gap: 8px;
+padding: 7px 8px;
+border-radius: var(--radius-sm);
+border: 1px solid var(--border);
+background: rgba(14, 20, 36, 0.72);
+min-width: 0;
+}
+
+.vec-item.hidden-vec {
+opacity: 0.45;
+}
+
+.vec-swatch {
+width: 10px;
+height: 24px;
+border-radius: 4px;
+flex-shrink: 0;
+}
+
+.vec-meta {
+flex: 1 1 auto;
+min-width: 0;
+display: flex;
+flex-direction: column;
+gap: 1px;
+}
+
+.vec-name {
+font-size: 12px;
+font-weight: 700;
+color: var(--text-primary);
+white-space: nowrap;
+overflow: hidden;
+text-overflow: ellipsis;
+}
+
+.vec-coords {
+font-family: var(--font-mono);
+font-size: 10.5px;
+color: var(--text-secondary);
+white-space: nowrap;
+overflow: hidden;
+text-overflow: ellipsis;
+}
+
+.vec-actions {
+display: inline-flex;
+align-items: center;
+gap: 4px;
+flex-shrink: 0;
+}
+
+.vec-icon-btn {
+appearance: none;
+border: 1px solid var(--border);
+background: rgba(255, 255, 255, 0.04);
+color: var(--text-secondary);
+font-size: 11px;
+font-weight: 700;
+width: 24px;
+height: 24px;
+border-radius: 6px;
+cursor: pointer;
+display: grid;
+place-items: center;
+transition: all 0.14s ease;
+}
+
+.vec-icon-btn:hover {
+color: var(--text-primary);
+border-color: var(--accent);
+background: rgba(99, 102, 241, 0.18);
+}
+
+.vec-icon-btn.danger:hover {
+color: #fecdd3;
+border-color: var(--danger);
+background: rgba(251, 113, 133, 0.2);
+}
+
+.vec-eq-row {
+display: flex;
+align-items: center;
+gap: 8px;
+background: var(--bg-input);
+border: 1px solid var(--border-strong);
+border-radius: var(--radius-sm);
+padding: 6px 9px;
+}
+
+.vec-eq-row:focus-within {
+border-color: var(--accent);
+box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+}
+
+.vec-eq-row .eq-prefix {
+font-size: 12px;
+min-width: 28px;
+}
+
+.vec-eq-row .eq-input {
+font-size: 12px;
+}
+
+.vec-empty {
+font-size: 11.5px;
+color: var(--text-muted);
+text-align: center;
+padding: 10px 6px;
+border: 1px dashed var(--border);
+border-radius: var(--radius-sm);
+}

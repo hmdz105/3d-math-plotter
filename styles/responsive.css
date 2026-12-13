@@ -1,0 +1,59 @@
+/* =========================================================================
+MOBILE RESPONSIVE LAYOUT (< 900px)
+========================================================================= */
+@media (max-width: 899px) {
+.app-shell {
+display: flex;
+flex-direction: column-reverse;
+height: 100dvh;
+}
+
+.viewport {
+flex: 0 0 48dvh;
+height: 48dvh;
+width: 100%;
+}
+
+.control-panel {
+flex: 1 1 auto;
+height: 52dvh;
+width: 100%;
+border-right: none;
+border-top: 1px solid var(--border);
+}
+
+.panel-header {
+padding: 10px 14px 8px;
+}
+
+.kbd-hint-pill {
+display: none;
+}
+
+.camera-toolbar {
+top: 8px;
+right: 8px;
+padding: 3px;
+}
+
+.cam-btn {
+padding: 4px 7px;
+font-size: 10.5px;
+}
+
+.viewport-top-left {
+top: 8px;
+left: 8px;
+gap: 5px;
+}
+
+.hud-pill {
+font-size: 10px;
+padding: 4px 8px;
+}
+
+.anim-btn {
+padding: 4px 8px;
+font-size: 10.5px;
+}
+}

@@ -43,6 +43,8 @@ probeEnabled: false,
 showSurface: true,
 surfaceMode: 'scalar',
 laplacianSymmetric: true,
+laplacianOpacity: 0.55,
+laplacianColormap: 'thermal',
 showVectors: false,
 vectorMode: 'discrete',
 vectorShowProj: false,
@@ -62,6 +64,7 @@ const math = new MathEngine();
 const latex = new LatexMathEngine(math);
 const camera = new Camera3D();
 const surface = new SurfaceEngine(math);
+const laplacianSurface = new SurfaceEngine(math, surface.laplacian);
 const vectors = new VectorEngine(math, surface);
 const probe = new ProbeEngine(surface, camera, vectors, store);
 const renderer = new WebGLRenderer3D(
@@ -71,10 +74,11 @@ store,
 surface,
 camera,
 probe,
-vectors
+vectors,
+laplacianSurface
 );
 const exporter = new ScreenshotExporter(renderer, store);
-const anim = new AnimationEngine(bus, store, surface, renderer, camera, probe, vectors);
+const anim = new AnimationEngine(bus, store, surface, renderer, camera, probe, vectors, laplacianSurface);
 const ui = new UIController(bus, store, math, latex, renderer, camera, anim, probe, exporter, vectors);
 new KeyboardController(store, anim, camera, ui);
 

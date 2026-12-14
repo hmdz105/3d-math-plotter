@@ -81,3 +81,40 @@ test('SurfaceEngine builds laplacian-surface and laplacian-color modes cleanly',
   assert.ok(Math.abs(geomCenter.z - 0.0) < 1e-5);
   assert.ok(surface.heights[centerIdx] > 0.99);
 });
+
+test('Dual-surface mode builds primary f(x,y,t) and secondary ∇²f meshes independently', () => {
+  const math = new MathEngine();
+  math.compile('sin(x) * cos(y)');
+  const primary = new SurfaceEngine(math);
+  const lapSurface = new SurfaceEngine(math, primary.laplacian);
+
+  const st = {
+    resolution: 16,
+    xMin: -3,
+    xMax: 3,
+    yMin: -3,
+    yMax: 3,
+    zScale: 1.0,
+    t: 0,
+    laplacianSymmetric: true,
+  };
+
+  primary.build({ ...st, surfaceMode: 'scalar' }, true);
+  lapSurface.build({ ...st, surfaceMode: 'laplacian-surface' }, true);
+
+  assert.equal(primary.vertCount, lapSurface.vertCount);
+  // At (x=0, y=0) sin(0)*cos(0)=0, at (x=1.5, y=0) f ≈ sin(1.5) while ∇²f ≈ -2*sin(1.5)
+  const testIdx = 8 * 17 + 12; // i=12 => x=1.5, j=8 => y=0
+  const pMath = primary.worldToMath(
+    primary.positions[testIdx * 3 + 0],
+    primary.positions[testIdx * 3 + 1],
+    primary.positions[testIdx * 3 + 2]
+  );
+  const lMath = lapSurface.worldToMath(
+    lapSurface.positions[testIdx * 3 + 0],
+    lapSurface.positions[testIdx * 3 + 1],
+    lapSurface.positions[testIdx * 3 + 2]
+  );
+  assert.ok(Math.abs(pMath.z - Math.sin(1.5)) < 1e-4);
+  assert.ok(Math.abs(lMath.z - -2 * Math.sin(1.5)) < 1e-3);
+});

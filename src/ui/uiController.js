@@ -284,11 +284,23 @@ const surfaceModeSeg = document.getElementById('surfaceModeSeg');
 const laplacianSymRow = document.getElementById('laplacianSymRow');
 const laplacianSymmetricToggle = document.getElementById('laplacianSymmetricToggle');
 const laplacianRangeLabel = document.getElementById('laplacianRangeLabel');
+const laplacianOverlayControls = document.getElementById('laplacianOverlayControls');
+const laplacianColormapSelect = document.getElementById('laplacianColormapSelect');
+const laplacianPaletteSwatch = document.getElementById('laplacianPaletteSwatch');
+const laplacianOpacitySlider = document.getElementById('laplacianOpacitySlider');
+const laplacianOpacityValLabel = document.getElementById('laplacianOpacityValLabel');
+
+const updateLapSwatch = (name) => {
+if (laplacianPaletteSwatch) {
+laplacianPaletteSwatch.style.background = ColorPalettes.toCssGradient(name);
+}
+};
 
 if (surfaceModeSeg) {
 const syncLaplacianUI = (mode) => {
-const isLap = mode === 'laplacian-surface' || mode === 'laplacian-color';
+const isLap = mode === 'laplacian-surface' || mode === 'laplacian-color' || mode === 'both';
 if (laplacianSymRow) laplacianSymRow.style.display = isLap ? '' : 'none';
+if (laplacianOverlayControls) laplacianOverlayControls.style.display = mode === 'both' ? '' : 'none';
 if (laplacianRangeLabel && !isLap) laplacianRangeLabel.textContent = 'f(x, y, t)';
 };
 
@@ -306,6 +318,22 @@ syncLaplacianUI(this.store.get('surfaceMode') || 'scalar');
 if (laplacianSymmetricToggle) {
 laplacianSymmetricToggle.addEventListener('change', () => {
 this.store.set({ laplacianSymmetric: laplacianSymmetricToggle.checked });
+});
+}
+
+if (laplacianColormapSelect) {
+laplacianColormapSelect.addEventListener('change', () => {
+updateLapSwatch(laplacianColormapSelect.value);
+this.store.set({ laplacianColormap: laplacianColormapSelect.value });
+});
+updateLapSwatch(this.store.get('laplacianColormap') || 'thermal');
+}
+
+if (laplacianOpacitySlider) {
+laplacianOpacitySlider.addEventListener('input', () => {
+const v = parseFloat(laplacianOpacitySlider.value);
+if (laplacianOpacityValLabel) laplacianOpacityValLabel.textContent = `${Math.round(v * 100)}%`;
+this.store.set({ laplacianOpacity: v });
 });
 }
 }
@@ -719,7 +747,7 @@ this.bus.on('hud:stats', ({ fps, verts, t, surfaceMode, lapMin, lapMax }) => {
 fpsEl.textContent = fps;
 vertsEl.textContent = verts.toLocaleString();
 tEl.textContent = t.toFixed(2);
-if (lapRangeEl && (surfaceMode === 'laplacian-surface' || surfaceMode === 'laplacian-color')) {
+if (lapRangeEl && (surfaceMode === 'laplacian-surface' || surfaceMode === 'laplacian-color' || surfaceMode === 'both')) {
 if (Number.isFinite(lapMin) && Number.isFinite(lapMax)) {
 lapRangeEl.textContent = `[${lapMin.toFixed(2)}, ${lapMax.toFixed(2)}]`;
 }

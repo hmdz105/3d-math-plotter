@@ -2,10 +2,11 @@
 10. ANIMATION ENGINE (RENDER LOOP, TIME STEPPING, FPS HUD)
 ========================================================================= */
 export class AnimationEngine {
-constructor(bus, store, surface, renderer, camera, probe, vectorEngine = null) {
+constructor(bus, store, surface, renderer, camera, probe, vectorEngine = null, laplacianSurface = null) {
 this.bus = bus;
 this.store = store;
 this.surface = surface;
+this.laplacianSurface = laplacianSurface;
 this.renderer = renderer;
 this.camera = camera;
 this.probe = probe;
@@ -28,6 +29,9 @@ if (changed.some(k => meshKeys.includes(k))) this.meshDirty = true;
 if (changed.some(k => guideKeys.includes(k))) this.guidesDirty = true;
 if (changed.some(k => vecKeys.includes(k))) this.vectorsDirty = true;
 if (changed.includes('colormap')) this.renderer.uploadColormap(this.store.get('colormap'));
+if (changed.includes('laplacianColormap') && this.renderer.uploadLaplacianColormap) {
+this.renderer.uploadLaplacianColormap(this.store.get('laplacianColormap'));
+}
 });
 }
 
@@ -75,8 +79,15 @@ this.store.set({ t: nextT });
 this.camera.update(dt, st.autoSpin);
 
 if (this.meshDirty) {
-this.surface.build(this.store.state, this.renderer.useUint32);
+if (st.surfaceMode === 'both' && this.laplacianSurface) {
+this.surface.build({ ...st, surfaceMode: 'scalar' }, this.renderer.useUint32);
+this.laplacianSurface.build({ ...st, surfaceMode: 'laplacian-surface' }, this.renderer.useUint32);
 this.renderer.uploadMesh();
+if (this.renderer.uploadLaplacianMesh) this.renderer.uploadLaplacianMesh();
+} else {
+this.surface.build(st, this.renderer.useUint32);
+this.renderer.uploadMesh();
+}
 this.probe.rebuildAccel();
 this.meshDirty = false;
 }
@@ -98,14 +109,15 @@ this.fpsFrames++;
 this.fpsAccum += dt;
 if (this.fpsAccum >= 0.25) {
 const fps = Math.round(this.fpsFrames / this.fpsAccum);
+const isBoth = st.surfaceMode === 'both' && this.laplacianSurface;
 this.bus.emit('hud:stats', {
 fps,
-verts: this.surface.vertCount,
-tris: Math.floor(this.surface.triCount / 3),
+verts: isBoth ? this.surface.vertCount + this.laplacianSurface.vertCount : this.surface.vertCount,
+tris: Math.floor((isBoth ? this.surface.triCount + this.laplacianSurface.triCount : this.surface.triCount) / 3),
 t: this.store.get('t'),
-surfaceMode: this.surface.surfaceMode,
-lapMin: this.surface.lapMin,
-lapMax: this.surface.lapMax
+surfaceMode: st.surfaceMode || 'scalar',
+lapMin: isBoth ? this.laplacianSurface.lapMin : this.surface.lapMin,
+lapMax: isBoth ? this.laplacianSurface.lapMax : this.surface.lapMax
 });
 this.fpsFrames = 0;
 this.fpsAccum = 0;

@@ -5,12 +5,13 @@ import { Mat4 } from './camera3d.js';
 8. WEBGL RENDERER + 2D OVERLAY (AXES, ORIGIN (0,0,0), BLINN-PHONG, PROBE)
 ========================================================================= */
 export class WebGLRenderer3D {
-constructor(glCanvas, overlayCanvas, stateStore, surfaceEngine, camera, probeEngine, vectorEngine = null) {
+constructor(glCanvas, overlayCanvas, stateStore, surfaceEngine, camera, probeEngine, vectorEngine = null, laplacianSurface = null) {
 this.glCanvas = glCanvas;
 this.overlayCanvas = overlayCanvas;
 this.ctx = overlayCanvas.getContext('2d');
 this.store = stateStore;
 this.surface = surfaceEngine;
+this.laplacianSurface = laplacianSurface;
 this.camera = camera;
 this.probe = probeEngine;
 this.vectors = vectorEngine;
@@ -36,6 +37,7 @@ this.indexType = this.useUint32 ? this.gl.UNSIGNED_INT : this.gl.UNSIGNED_SHORT;
 this.initShaders();
 this.initBuffers();
 this.uploadColormap(this.store.get('colormap'));
+this.uploadLaplacianColormap(this.store.get('laplacianColormap') || 'thermal');
 }
 
 compileShader(type, src) {
@@ -191,13 +193,37 @@ uMVP: gl.getUniformLocation(this.lineProg, 'uMVP')
 };
 }
 
+_createMeshBuffers() {
+const gl = this.gl;
+return {
+posBuf: gl.createBuffer(),
+normBuf: gl.createBuffer(),
+heightBuf: gl.createBuffer(),
+triIdxBuf: gl.createBuffer(),
+wireIdxBuf: gl.createBuffer()
+};
+}
+
+_createColormapTexture() {
+const gl = this.gl;
+const tex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+return tex;
+}
+
 initBuffers() {
 const gl = this.gl;
-this.posBuf = gl.createBuffer();
-this.normBuf = gl.createBuffer();
-this.heightBuf = gl.createBuffer();
-this.triIdxBuf = gl.createBuffer();
-this.wireIdxBuf = gl.createBuffer();
+this.primaryBufs = this._createMeshBuffers();
+this.laplacianBufs = this._createMeshBuffers();
+this.posBuf = this.primaryBufs.posBuf;
+this.normBuf = this.primaryBufs.normBuf;
+this.heightBuf = this.primaryBufs.heightBuf;
+this.triIdxBuf = this.primaryBufs.triIdxBuf;
+this.wireIdxBuf = this.primaryBufs.wireIdxBuf;
 
 this.guidePosBuf = gl.createBuffer();
 this.guideColBuf = gl.createBuffer();
@@ -211,40 +237,51 @@ this.vecLineColBuf = gl.createBuffer();
 this.vecTriPosBuf = gl.createBuffer();
 this.vecTriColBuf = gl.createBuffer();
 
-this.colormapTex = gl.createTexture();
-gl.bindTexture(gl.TEXTURE_2D, this.colormapTex);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+this.colormapTex = this._createColormapTexture();
+this.lapColormapTex = this._createColormapTexture();
 }
 
-uploadColormap(name) {
+_uploadColormapTo(tex, name) {
 const gl = this.gl;
 const bytes = ColorPalettes.buildTextureBytes(name, 256);
-gl.bindTexture(gl.TEXTURE_2D, this.colormapTex);
+gl.bindTexture(gl.TEXTURE_2D, tex);
 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
 }
 
-uploadMesh() {
-const gl = this.gl;
-const s = this.surface;
-if (!s.positions) return;
+uploadColormap(name) {
+this._uploadColormapTo(this.colormapTex, name);
+}
 
-gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
+uploadLaplacianColormap(name) {
+this._uploadColormapTo(this.lapColormapTex, name);
+}
+
+_uploadMeshTo(s, bufs) {
+const gl = this.gl;
+if (!s || !s.positions) return;
+
+gl.bindBuffer(gl.ARRAY_BUFFER, bufs.posBuf);
 gl.bufferData(gl.ARRAY_BUFFER, s.positions, gl.DYNAMIC_DRAW);
 
-gl.bindBuffer(gl.ARRAY_BUFFER, this.normBuf);
+gl.bindBuffer(gl.ARRAY_BUFFER, bufs.normBuf);
 gl.bufferData(gl.ARRAY_BUFFER, s.normals, gl.DYNAMIC_DRAW);
 
-gl.bindBuffer(gl.ARRAY_BUFFER, this.heightBuf);
+gl.bindBuffer(gl.ARRAY_BUFFER, bufs.heightBuf);
 gl.bufferData(gl.ARRAY_BUFFER, s.heights, gl.DYNAMIC_DRAW);
 
-gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triIdxBuf);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.triIdxBuf);
 gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, s.triIndices.subarray(0, s.triCount), gl.DYNAMIC_DRAW);
 
-gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.wireIdxBuf);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.wireIdxBuf);
 gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, s.wireIndices.subarray(0, s.wireCount), gl.DYNAMIC_DRAW);
+}
+
+uploadMesh() {
+this._uploadMeshTo(this.surface, this.primaryBufs);
+}
+
+uploadLaplacianMesh() {
+this._uploadMeshTo(this.laplacianSurface, this.laplacianBufs);
 }
 
 uploadVectors() {
@@ -394,6 +431,103 @@ gl.depthMask(true);
 gl.disableVertexAttribArray(this.loc.flat.aPos);
 }
 
+_drawSurfaceMesh(mesh, bufs, colormapTex, opacity, style, mvp, eye, isLight, isSecondary = false) {
+const gl = this.gl;
+const st = this.store.state;
+if (!mesh) return;
+
+const translucent = isSecondary && opacity < 0.99;
+if (translucent) gl.depthMask(false);
+
+if ((style === 'surface' || style === 'surface-wire') && mesh.triCount > 0) {
+gl.useProgram(this.surfaceProg);
+gl.uniformMatrix4fv(this.loc.surf.uMVP, false, mvp);
+gl.uniform3fv(this.loc.surf.uEye, eye);
+gl.uniform1f(this.loc.surf.uOpacity, opacity);
+gl.uniform1f(this.loc.surf.uLightStrength, st.lighting);
+
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D, colormapTex);
+gl.uniform1i(this.loc.surf.uColormap, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, bufs.posBuf);
+gl.enableVertexAttribArray(this.loc.surf.aPos);
+gl.vertexAttribPointer(this.loc.surf.aPos, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, bufs.normBuf);
+gl.enableVertexAttribArray(this.loc.surf.aNormal);
+gl.vertexAttribPointer(this.loc.surf.aNormal, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, bufs.heightBuf);
+gl.enableVertexAttribArray(this.loc.surf.aHeight);
+gl.vertexAttribPointer(this.loc.surf.aHeight, 1, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.triIdxBuf);
+if (style === 'surface-wire') {
+gl.enable(gl.POLYGON_OFFSET_FILL);
+gl.polygonOffset(1.0, 1.0);
+}
+gl.drawElements(gl.TRIANGLES, mesh.triCount, this.indexType, 0);
+if (style === 'surface-wire') {
+gl.disable(gl.POLYGON_OFFSET_FILL);
+}
+
+gl.disableVertexAttribArray(this.loc.surf.aPos);
+gl.disableVertexAttribArray(this.loc.surf.aNormal);
+gl.disableVertexAttribArray(this.loc.surf.aHeight);
+}
+
+if ((style === 'wireframe' || style === 'surface-wire') && mesh.wireCount > 0) {
+gl.useProgram(this.flatProg);
+gl.uniformMatrix4fv(this.loc.flat.uMVP, false, mvp);
+const resAlpha = Math.max(0.14, 0.36 - ((mesh.res - 20) / 160) * 0.18);
+let wireCol;
+if (isSecondary) {
+wireCol = style === 'wireframe'
+? (isLight ? [0.85, 0.25, 0.15, Math.max(0.45, opacity)] : [1.0, 0.52, 0.22, Math.max(0.45, opacity)])
+: (isLight ? [0.75, 0.20, 0.12, resAlpha * opacity] : [1.0, 0.65, 0.28, resAlpha * opacity]);
+} else {
+wireCol = style === 'wireframe'
+? (isLight ? [0.18, 0.28, 0.65, 0.85] : [0.48, 0.68, 1.0, 0.85])
+: (isLight ? [0.05, 0.08, 0.16, resAlpha * 0.85] : [0.05, 0.08, 0.16, resAlpha]);
+}
+gl.uniform4fv(this.loc.flat.uColor, wireCol);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, bufs.posBuf);
+gl.enableVertexAttribArray(this.loc.flat.aPos);
+gl.vertexAttribPointer(this.loc.flat.aPos, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.wireIdxBuf);
+gl.drawElements(gl.LINES, mesh.wireCount, this.indexType, 0);
+gl.disableVertexAttribArray(this.loc.flat.aPos);
+}
+
+if (style === 'points' && mesh.vertCount > 0) {
+gl.useProgram(this.pointProg);
+gl.uniformMatrix4fv(this.loc.pt.uMVP, false, mvp);
+gl.uniform1f(this.loc.pt.uPointSize, Math.max(2.2, 5.2 * this.dpr * (64 / Math.max(32, mesh.res))));
+gl.uniform1f(this.loc.pt.uOpacity, opacity);
+
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D, colormapTex);
+gl.uniform1i(this.loc.pt.uColormap, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, bufs.posBuf);
+gl.enableVertexAttribArray(this.loc.pt.aPos);
+gl.vertexAttribPointer(this.loc.pt.aPos, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, bufs.heightBuf);
+gl.enableVertexAttribArray(this.loc.pt.aHeight);
+gl.vertexAttribPointer(this.loc.pt.aHeight, 1, gl.FLOAT, false, 0, 0);
+
+gl.drawArrays(gl.POINTS, 0, mesh.vertCount);
+gl.disableVertexAttribArray(this.loc.pt.aPos);
+gl.disableVertexAttribArray(this.loc.pt.aHeight);
+}
+
+if (translucent) gl.depthMask(true);
+}
+
 render() {
 const gl = this.gl;
 const st = this.store.state;
@@ -429,83 +563,11 @@ gl.disableVertexAttribArray(this.loc.line.aColor);
 
 if (st.showSurface !== false) {
 const style = st.renderStyle;
-if ((style === 'surface' || style === 'surface-wire') && this.surface.triCount > 0) {
-gl.useProgram(this.surfaceProg);
-gl.uniformMatrix4fv(this.loc.surf.uMVP, false, mvp);
-gl.uniform3fv(this.loc.surf.uEye, eye);
-gl.uniform1f(this.loc.surf.uOpacity, st.opacity);
-gl.uniform1f(this.loc.surf.uLightStrength, st.lighting);
+this._drawSurfaceMesh(this.surface, this.primaryBufs, this.colormapTex, st.opacity, style, mvp, eye, isLight, false);
 
-gl.activeTexture(gl.TEXTURE0);
-gl.bindTexture(gl.TEXTURE_2D, this.colormapTex);
-gl.uniform1i(this.loc.surf.uColormap, 0);
-
-gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
-gl.enableVertexAttribArray(this.loc.surf.aPos);
-gl.vertexAttribPointer(this.loc.surf.aPos, 3, gl.FLOAT, false, 0, 0);
-
-gl.bindBuffer(gl.ARRAY_BUFFER, this.normBuf);
-gl.enableVertexAttribArray(this.loc.surf.aNormal);
-gl.vertexAttribPointer(this.loc.surf.aNormal, 3, gl.FLOAT, false, 0, 0);
-
-gl.bindBuffer(gl.ARRAY_BUFFER, this.heightBuf);
-gl.enableVertexAttribArray(this.loc.surf.aHeight);
-gl.vertexAttribPointer(this.loc.surf.aHeight, 1, gl.FLOAT, false, 0, 0);
-
-gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triIdxBuf);
-if (style === 'surface-wire') {
-gl.enable(gl.POLYGON_OFFSET_FILL);
-gl.polygonOffset(1.0, 1.0);
-}
-gl.drawElements(gl.TRIANGLES, this.surface.triCount, this.indexType, 0);
-if (style === 'surface-wire') {
-gl.disable(gl.POLYGON_OFFSET_FILL);
-}
-
-gl.disableVertexAttribArray(this.loc.surf.aPos);
-gl.disableVertexAttribArray(this.loc.surf.aNormal);
-gl.disableVertexAttribArray(this.loc.surf.aHeight);
-}
-
-if ((style === 'wireframe' || style === 'surface-wire') && this.surface.wireCount > 0) {
-gl.useProgram(this.flatProg);
-gl.uniformMatrix4fv(this.loc.flat.uMVP, false, mvp);
-const resAlpha = Math.max(0.14, 0.36 - ((this.surface.res - 20) / 160) * 0.18);
-const wireCol = style === 'wireframe'
-? (isLight ? [0.18, 0.28, 0.65, 0.85] : [0.48, 0.68, 1.0, 0.85])
-: (isLight ? [0.05, 0.08, 0.16, resAlpha * 0.85] : [0.05, 0.08, 0.16, resAlpha]);
-gl.uniform4fv(this.loc.flat.uColor, wireCol);
-
-gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
-gl.enableVertexAttribArray(this.loc.flat.aPos);
-gl.vertexAttribPointer(this.loc.flat.aPos, 3, gl.FLOAT, false, 0, 0);
-
-gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.wireIdxBuf);
-gl.drawElements(gl.LINES, this.surface.wireCount, this.indexType, 0);
-gl.disableVertexAttribArray(this.loc.flat.aPos);
-}
-
-if (style === 'points' && this.surface.vertCount > 0) {
-gl.useProgram(this.pointProg);
-gl.uniformMatrix4fv(this.loc.pt.uMVP, false, mvp);
-gl.uniform1f(this.loc.pt.uPointSize, Math.max(2.2, 5.2 * this.dpr * (64 / Math.max(32, this.surface.res))));
-gl.uniform1f(this.loc.pt.uOpacity, st.opacity);
-
-gl.activeTexture(gl.TEXTURE0);
-gl.bindTexture(gl.TEXTURE_2D, this.colormapTex);
-gl.uniform1i(this.loc.pt.uColormap, 0);
-
-gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
-gl.enableVertexAttribArray(this.loc.pt.aPos);
-gl.vertexAttribPointer(this.loc.pt.aPos, 3, gl.FLOAT, false, 0, 0);
-
-gl.bindBuffer(gl.ARRAY_BUFFER, this.heightBuf);
-gl.enableVertexAttribArray(this.loc.pt.aHeight);
-gl.vertexAttribPointer(this.loc.pt.aHeight, 1, gl.FLOAT, false, 0, 0);
-
-gl.drawArrays(gl.POINTS, 0, this.surface.vertCount);
-gl.disableVertexAttribArray(this.loc.pt.aPos);
-gl.disableVertexAttribArray(this.loc.pt.aHeight);
+if (st.surfaceMode === 'both' && this.laplacianSurface) {
+const lapOpacity = Number.isFinite(st.laplacianOpacity) ? st.laplacianOpacity : 0.55;
+this._drawSurfaceMesh(this.laplacianSurface, this.laplacianBufs, this.lapColormapTex, lapOpacity, style, mvp, eye, isLight, true);
 }
 }
 
@@ -714,7 +776,7 @@ ctx.stroke();
 let txt = `x: ${hit.math.x.toFixed(2)} y: ${hit.math.y.toFixed(2)} z: ${hit.math.z.toFixed(2)}`;
 if (st.surfaceMode === 'laplacian-surface') {
 txt = `x: ${hit.math.x.toFixed(2)} y: ${hit.math.y.toFixed(2)} ∇²f: ${hit.math.z.toFixed(2)}`;
-} else if (st.surfaceMode === 'laplacian-color' && this.surface.laplacian) {
+} else if ((st.surfaceMode === 'laplacian-color' || st.surfaceMode === 'both') && this.surface.laplacian) {
 const lapVal = this.surface.laplacian.evaluate(hit.math.x, hit.math.y, st.t);
 if (Number.isFinite(lapVal)) {
 txt += ` ∇²f: ${lapVal.toFixed(2)}`;
@@ -746,5 +808,52 @@ ctx.restore();
 }
 }
 }
+
+if (st.surfaceMode === 'both' && st.showSurface !== false) {
+this._drawDualSurfaceLegend(ctx, w, h, st, isLight);
+}
+}
+
+_drawDualSurfaceLegend(ctx, w, h, st, isLight) {
+const items = [
+{ label: `f(x,y,t)  ${Math.round((st.opacity ?? 0.95) * 100)}%`, palette: st.colormap || 'viridis' },
+{ label: `∇²f       ${Math.round((st.laplacianOpacity ?? 0.55) * 100)}%`, palette: st.laplacianColormap || 'thermal' }
+];
+const boxW = 192;
+const boxH = 48;
+const x = 14;
+const y = Math.max(60, h - boxH - 68);
+
+ctx.save();
+ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.88)' : 'rgba(10, 16, 30, 0.84)';
+ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(148, 163, 184, 0.25)';
+ctx.lineWidth = 1;
+this.drawRoundedRect(ctx, x, y, boxW, boxH, 8);
+ctx.fill();
+ctx.stroke();
+
+ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
+ctx.textAlign = 'left';
+ctx.textBaseline = 'middle';
+
+items.forEach((item, idx) => {
+const rowY = y + 15 + idx * 19;
+const swX = x + 10;
+const swW = 34;
+const swH = 9;
+const bytes = ColorPalettes.buildTextureBytes(item.palette, 32);
+const grad = ctx.createLinearGradient(swX, 0, swX + swW, 0);
+for (let s = 0; s <= 4; s++) {
+const bi = Math.min(31, Math.round((s / 4) * 31)) * 4;
+grad.addColorStop(s / 4, `rgb(${bytes[bi]},${bytes[bi + 1]},${bytes[bi + 2]})`);
+}
+ctx.fillStyle = grad;
+this.drawRoundedRect(ctx, swX, rowY - swH * 0.5, swW, swH, 3);
+ctx.fill();
+
+ctx.fillStyle = isLight ? '#0f172a' : '#e2e8f0';
+ctx.fillText(item.label, swX + swW + 8, rowY + 0.5);
+});
+ctx.restore();
 }
 }

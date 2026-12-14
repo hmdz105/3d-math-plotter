@@ -144,10 +144,11 @@
  </div>
  <div class="control-row">
  <div class="control-label"><span>Plotted Quantity</span></div>
- <div class="segmented" id="surfaceModeSeg" style="grid-template-columns: repeat(3, 1fr);">
+ <div class="segmented" id="surfaceModeSeg" style="grid-template-columns: repeat(2, 1fr);">
  <button type="button" data-surface-mode="scalar" class="active">f(x, y, t)</button>
  <button type="button" data-surface-mode="laplacian-surface">∇²f Surface</button>
  <button type="button" data-surface-mode="laplacian-color">∇²f on f</button>
+ <button type="button" data-surface-mode="both">Both (f + ∇²f)</button>
  </div>
  </div>
  <div class="switch-row" id="laplacianSymRow" style="display: none;">
@@ -156,6 +157,27 @@
  <input type="checkbox" id="laplacianSymmetricToggle" checked />
  <span class="switch-slider"></span>
  </label>
+ </div>
+ <div id="laplacianOverlayControls" style="display: none;">
+ <div class="control-row">
+ <div class="control-label"><span>∇²f Color Palette</span></div>
+ <select id="laplacianColormapSelect" class="select-input">
+ <option value="thermal" selected>Thermal (FLIR Ironbow)</option>
+ <option value="plasma">Plasma</option>
+ <option value="inferno">Inferno</option>
+ <option value="ocean">Oceanic</option>
+ <option value="viridis">Viridis (Perceptual)</option>
+ <option value="rainbow">Spectral Rainbow</option>
+ </select>
+ <div id="laplacianPaletteSwatch" class="palette-swatch"></div>
+ </div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>∇²f Surface Opacity</span>
+ <span class="control-value" id="laplacianOpacityValLabel">55%</span>
+ </div>
+ <input type="range" id="laplacianOpacitySlider" min="0.15" max="1" step="0.05" value="0.55" />
+ </div>
  </div>
  </div>
 

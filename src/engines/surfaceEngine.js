@@ -1,13 +1,17 @@
+import { LaplacianEngine } from '../math/laplacianEngine.js';
+
 /* =========================================================================
 6. SURFACE ENGINE (HIGH-RES MESH, CENTRAL-DIFF NORMALS, INDEX BUFFERS)
 ========================================================================= */
 export class SurfaceEngine {
-constructor(mathEngine) {
+constructor(mathEngine, laplacianEngine = null) {
 this.math = mathEngine;
+this.laplacian = laplacianEngine || new LaplacianEngine(mathEngine);
 this.res = 0;
 this.positions = null;
 this.normals = null;
 this.heights = null;
+this.rawColorValues = null;
 this.validMask = null;
 this.triIndices = null;
 this.wireIndices = null;
@@ -16,6 +20,9 @@ this.wireCount = 0;
 this.vertCount = 0;
 this.zMin = -1;
 this.zMax = 1;
+this.lapMin = -1;
+this.lapMax = 1;
+this.surfaceMode = 'scalar';
 this.bounds = { xMin: -5, xMax: 5, yMin: -5, yMax: 5, zScale: 1 };
 this.worldScale = 1;
 this.useUint32 = true;
@@ -23,6 +30,10 @@ this.useUint32 = true;
 
 build(state, useUint32) {
 this.useUint32 = useUint32;
+const mode = state.surfaceMode || 'scalar';
+const lapSymmetric = state.laplacianSymmetric !== false;
+this.surfaceMode = mode;
+
 const N = Math.max(12, Math.min(useUint32 ? 180 : 120, Math.round(state.resolution)));
 const cols = N + 1;
 const rows = N + 1;
@@ -34,6 +45,7 @@ this.vertCount = vertCount;
 this.positions = new Float32Array(vertCount * 3);
 this.normals = new Float32Array(vertCount * 3);
 this.heights = new Float32Array(vertCount);
+this.rawColorValues = new Float32Array(vertCount);
 this.validMask = new Uint8Array(vertCount);
 const IdxArray = useUint32 ? Uint32Array : Uint16Array;
 this.triIndices = new IdxArray(N * N * 6);
@@ -59,6 +71,8 @@ const cy = (yMin + yMax) * 0.5;
 
 let zMin = Infinity;
 let zMax = -Infinity;
+let lapMin = Infinity;
+let lapMax = -Infinity;
 
 for (let j = 0; j < rows; j++) {
 const vy = yMin + (j / N) * spanY;
@@ -67,32 +81,71 @@ for (let i = 0; i < cols; i++) {
 const vx = xMin + (i / N) * spanX;
 const wx = (vx - cx) * worldScale;
 const idx = j * cols + i;
-let z = this.math.evaluate(vx, vy, t);
-if (Number.isFinite(z) && Math.abs(z) < 1e5) {
-this.validMask[idx] = 1;
+
+let z = 0;
+let colorVal = 0;
+let isValid = false;
+
+if (mode === 'laplacian-surface') {
+const lap = this.laplacian.evaluate(vx, vy, t);
+if (Number.isFinite(lap) && Math.abs(lap) < 1e5) {
+isValid = true;
+z = lap;
+colorVal = lap;
+if (lap < lapMin) lapMin = lap;
+if (lap > lapMax) lapMax = lap;
 if (z < zMin) zMin = z;
 if (z > zMax) zMax = z;
-} else {
-this.validMask[idx] = 0;
-z = 0;
 }
+} else if (mode === 'laplacian-color') {
+const fVal = this.math.evaluate(vx, vy, t);
+const lap = this.laplacian.evaluate(vx, vy, t);
+if (Number.isFinite(fVal) && Math.abs(fVal) < 1e5) {
+isValid = true;
+z = fVal;
+if (z < zMin) zMin = z;
+if (z > zMax) zMax = z;
+if (Number.isFinite(lap) && Math.abs(lap) < 1e5) {
+colorVal = lap;
+if (lap < lapMin) lapMin = lap;
+if (lap > lapMax) lapMax = lap;
+}
+}
+} else {
+const fVal = this.math.evaluate(vx, vy, t);
+if (Number.isFinite(fVal) && Math.abs(fVal) < 1e5) {
+isValid = true;
+z = fVal;
+colorVal = fVal;
+if (z < zMin) zMin = z;
+if (z > zMax) zMax = z;
+}
+}
+
+this.validMask[idx] = isValid ? 1 : 0;
 const wz = z * worldScale * zScale;
 this.positions[idx * 3 + 0] = wx;
 this.positions[idx * 3 + 1] = wy;
 this.positions[idx * 3 + 2] = wz;
-this.heights[idx] = z;
+this.rawColorValues[idx] = colorVal;
 }
 }
 
 if (!Number.isFinite(zMin) || !Number.isFinite(zMax)) {
 zMin = -1; zMax = 1;
 }
-const zSpan = Math.max(1e-5, zMax - zMin);
 this.zMin = zMin;
 this.zMax = zMax;
 
-for (let idx = 0; idx < vertCount; idx++) {
-this.heights[idx] = (this.heights[idx] - zMin) / zSpan;
+if (mode === 'laplacian-surface' || mode === 'laplacian-color') {
+if (!Number.isFinite(lapMin) || !Number.isFinite(lapMax)) {
+lapMin = -1; lapMax = 1;
+}
+this.lapMin = lapMin;
+this.lapMax = lapMax;
+LaplacianEngine.normalizeField(this.rawColorValues, this.heights, lapMin, lapMax, lapSymmetric);
+} else {
+LaplacianEngine.normalizeField(this.rawColorValues, this.heights, zMin, zMax, false);
 }
 
 const pos = this.positions;

@@ -711,7 +711,15 @@ ctx.lineWidth = 1.8;
 ctx.strokeStyle = '#0ea5e9';
 ctx.stroke();
 
-const txt = `x: ${hit.math.x.toFixed(2)} y: ${hit.math.y.toFixed(2)} z: ${hit.math.z.toFixed(2)}`;
+let txt = `x: ${hit.math.x.toFixed(2)} y: ${hit.math.y.toFixed(2)} z: ${hit.math.z.toFixed(2)}`;
+if (st.surfaceMode === 'laplacian-surface') {
+txt = `x: ${hit.math.x.toFixed(2)} y: ${hit.math.y.toFixed(2)} ∇²f: ${hit.math.z.toFixed(2)}`;
+} else if (st.surfaceMode === 'laplacian-color' && this.surface.laplacian) {
+const lapVal = this.surface.laplacian.evaluate(hit.math.x, hit.math.y, st.t);
+if (Number.isFinite(lapVal)) {
+txt += ` ∇²f: ${lapVal.toFixed(2)}`;
+}
+}
 ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
 const padX = 9;
 const boxW = ctx.measureText(txt).width + padX * 2;

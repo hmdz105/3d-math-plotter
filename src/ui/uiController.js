@@ -279,6 +279,35 @@ viewport.classList.toggle('light-theme', theme === 'light');
 this.store.set({ theme });
 });
 });
+
+const surfaceModeSeg = document.getElementById('surfaceModeSeg');
+const laplacianSymRow = document.getElementById('laplacianSymRow');
+const laplacianSymmetricToggle = document.getElementById('laplacianSymmetricToggle');
+const laplacianRangeLabel = document.getElementById('laplacianRangeLabel');
+
+if (surfaceModeSeg) {
+const syncLaplacianUI = (mode) => {
+const isLap = mode === 'laplacian-surface' || mode === 'laplacian-color';
+if (laplacianSymRow) laplacianSymRow.style.display = isLap ? '' : 'none';
+if (laplacianRangeLabel && !isLap) laplacianRangeLabel.textContent = 'f(x, y, t)';
+};
+
+surfaceModeSeg.querySelectorAll('button').forEach(btn => {
+btn.addEventListener('click', () => {
+surfaceModeSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+const surfaceMode = btn.dataset.surfaceMode;
+syncLaplacianUI(surfaceMode);
+this.store.set({ surfaceMode, showSurface: true });
+});
+});
+syncLaplacianUI(this.store.get('surfaceMode') || 'scalar');
+}
+
+if (laplacianSymmetricToggle) {
+laplacianSymmetricToggle.addEventListener('change', () => {
+this.store.set({ laplacianSymmetric: laplacianSymmetricToggle.checked });
+});
+}
 }
 
 bindVectorControls() {
@@ -684,11 +713,17 @@ document.getElementById('hudGlVer').textContent = this.renderer.isWebGL2 ? 'WebG
 const fpsEl = document.getElementById('hudFps');
 const vertsEl = document.getElementById('hudVerts');
 const tEl = document.getElementById('hudT');
+const lapRangeEl = document.getElementById('laplacianRangeLabel');
 
-this.bus.on('hud:stats', ({ fps, verts, t }) => {
+this.bus.on('hud:stats', ({ fps, verts, t, surfaceMode, lapMin, lapMax }) => {
 fpsEl.textContent = fps;
 vertsEl.textContent = verts.toLocaleString();
 tEl.textContent = t.toFixed(2);
+if (lapRangeEl && (surfaceMode === 'laplacian-surface' || surfaceMode === 'laplacian-color')) {
+if (Number.isFinite(lapMin) && Number.isFinite(lapMax)) {
+lapRangeEl.textContent = `[${lapMin.toFixed(2)}, ${lapMax.toFixed(2)}]`;
+}
+}
 });
 }
 

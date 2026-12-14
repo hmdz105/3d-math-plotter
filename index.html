@@ -138,6 +138,28 @@
  <!-- TAB 3: DISPLAY -->
  <section class="tab-pane" id="tab-display">
  <div class="card">
+ <div class="card-title">
+ <span>Scalar Operator (∇²f)</span>
+ <span class="control-value" id="laplacianRangeLabel">f(x, y, t)</span>
+ </div>
+ <div class="control-row">
+ <div class="control-label"><span>Plotted Quantity</span></div>
+ <div class="segmented" id="surfaceModeSeg" style="grid-template-columns: repeat(3, 1fr);">
+ <button type="button" data-surface-mode="scalar" class="active">f(x, y, t)</button>
+ <button type="button" data-surface-mode="laplacian-surface">∇²f Surface</button>
+ <button type="button" data-surface-mode="laplacian-color">∇²f on f</button>
+ </div>
+ </div>
+ <div class="switch-row" id="laplacianSymRow" style="display: none;">
+ <span>Zero-Centered ∇²f Scale</span>
+ <label class="switch">
+ <input type="checkbox" id="laplacianSymmetricToggle" checked />
+ <span class="switch-slider"></span>
+ </label>
+ </div>
+ </div>
+
+ <div class="card">
  <div class="card-title"><span>Appearance</span></div>
  <div class="control-row">
  <div class="control-label"><span>Render Style</span></div>

@@ -1,6 +1,6 @@
 import { ColorPalettes } from './colorPalettes.js';
 import { Mat4 } from './camera3d.js';
-import { normalizeSurfaceStyle, getSurfaceStyleShortLabel } from './surfaceStyles.js';
+import { normalizeSurfaceStyle, getSurfaceStyleShortLabel, resolveSurfaceRenderConfig } from './surfaceStyles.js';
 
 /* =========================================================================
 8. WEBGL RENDERER + 2D OVERLAY (AXES, ORIGIN (0,0,0), BLINN-PHONG, PROBE)
@@ -618,29 +618,47 @@ gl.disableVertexAttribArray(this.loc.line.aColor);
 }
 
 if (st.showSurface !== false) {
-const primaryStyle = normalizeSurfaceStyle(st.renderStyle, 'surface-wire');
-const primaryOpacity = Number.isFinite(st.opacity) ? st.opacity : 0.95;
+const cfg = resolveSurfaceRenderConfig(st);
+const getTex = (slot) => (slot === 'laplacian' ? this.lapColormapTex : this.colormapTex);
 
-if (st.surfaceMode === 'both' && this.laplacianSurface) {
-const lapStyle = normalizeSurfaceStyle(st.laplacianRenderStyle, 'mesh');
-const lapOpacity = Number.isFinite(st.laplacianOpacity) ? st.laplacianOpacity : 0.80;
+if (cfg.secondary && this.laplacianSurface) {
 const isFilled = (s) => s === 'surface' || s === 'surface-wire';
-const pFill = isFilled(primaryStyle);
-const lFill = isFilled(lapStyle);
+const pFill = isFilled(cfg.primary.style);
+const lFill = isFilled(cfg.secondary.style);
 
-const primaryArgs = [this.surface, this.primaryBufs, this.colormapTex, primaryOpacity, primaryStyle, mvp, eye, isLight, false];
-const lapArgs = [this.laplacianSurface, this.laplacianBufs, this.lapColormapTex, lapOpacity, lapStyle, mvp, eye, isLight, true];
+const primaryArgs = [
+this.surface,
+this.primaryBufs,
+getTex(cfg.primary.colormapSlot),
+cfg.primary.opacity,
+cfg.primary.style,
+mvp,
+eye,
+isLight,
+cfg.primary.isSecondary
+];
+const lapArgs = [
+this.laplacianSurface,
+this.laplacianBufs,
+getTex(cfg.secondary.colormapSlot),
+cfg.secondary.opacity,
+cfg.secondary.style,
+mvp,
+eye,
+isLight,
+cfg.secondary.isSecondary
+];
 
 if (pFill && lFill) {
-if (lapOpacity > primaryOpacity + 0.05) {
+if (cfg.secondary.opacity > cfg.primary.opacity + 0.05) {
 this._drawSurfaceMesh(...lapArgs, false);
-this._drawSurfaceMesh(...primaryArgs, primaryOpacity < 0.99);
+this._drawSurfaceMesh(...primaryArgs, cfg.primary.opacity < 0.99);
 } else {
 this._drawSurfaceMesh(...primaryArgs, false);
-this._drawSurfaceMesh(...lapArgs, lapOpacity < 0.99);
+this._drawSurfaceMesh(...lapArgs, cfg.secondary.opacity < 0.99);
 }
 } else if (pFill !== lFill) {
-const filledOpacity = pFill ? primaryOpacity : lapOpacity;
+const filledOpacity = pFill ? cfg.primary.opacity : cfg.secondary.opacity;
 if (filledOpacity < 0.85) {
 if (pFill) {
 this._drawSurfaceMesh(...lapArgs, false);
@@ -663,7 +681,18 @@ this._drawSurfaceMesh(...primaryArgs, false);
 this._drawSurfaceMesh(...lapArgs, false);
 }
 } else {
-this._drawSurfaceMesh(this.surface, this.primaryBufs, this.colormapTex, primaryOpacity, primaryStyle, mvp, eye, isLight, false, false);
+this._drawSurfaceMesh(
+this.surface,
+this.primaryBufs,
+getTex(cfg.primary.colormapSlot),
+cfg.primary.opacity,
+cfg.primary.style,
+mvp,
+eye,
+isLight,
+cfg.primary.isSecondary,
+false
+);
 }
 }
 
@@ -911,22 +940,19 @@ this._drawDualSurfaceLegend(ctx, w, h, st, isLight);
 }
 
 _drawDualSurfaceLegend(ctx, w, h, st, isLight) {
-const primaryStyle = normalizeSurfaceStyle(st.renderStyle, 'surface-wire');
-const primaryOpacity = Number.isFinite(st.opacity) ? st.opacity : 0.95;
-const lapStyle = normalizeSurfaceStyle(st.laplacianRenderStyle, 'mesh');
-const lapOpacity = Number.isFinite(st.laplacianOpacity) ? st.laplacianOpacity : 0.80;
+const cfg = resolveSurfaceRenderConfig({ ...st, surfaceMode: 'both' });
 
 const items = [
 {
-label: `f(x,y,t) · ${getSurfaceStyleShortLabel(primaryStyle)} · ${Math.round(primaryOpacity * 100)}%`,
-palette: st.colormap || 'viridis',
-style: primaryStyle,
+label: `f(x,y,t) · ${getSurfaceStyleShortLabel(cfg.primary.style)} · ${Math.round(cfg.primary.opacity * 100)}%`,
+palette: cfg.primary.colormap,
+style: cfg.primary.style,
 isSecondary: false
 },
 {
-label: `∇²f · ${getSurfaceStyleShortLabel(lapStyle)} · ${Math.round(lapOpacity * 100)}%`,
-palette: st.laplacianColormap || 'thermal',
-style: lapStyle,
+label: `∇²f · ${getSurfaceStyleShortLabel(cfg.secondary.style)} · ${Math.round(cfg.secondary.opacity * 100)}%`,
+palette: cfg.secondary.colormap,
+style: cfg.secondary.style,
 isSecondary: true
 }
 ];

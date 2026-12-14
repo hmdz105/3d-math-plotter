@@ -1,5 +1,6 @@
 import { MathEngine } from '../math/mathEngine.js';
 import { ColorPalettes } from '../render/colorPalettes.js';
+import { getVisibleSurfaceControls } from '../render/surfaceStyles.js';
 
 /* =========================================================================
 11. UI CONTROLLER & KEYBOARD CONTROLLER
@@ -225,12 +226,17 @@ const updateSwatch = (name) => {
 paletteSwatch.style.background = ColorPalettes.toCssGradient(name);
 };
 
+const initRenderStyle = this.store.get('renderStyle') || 'surface-wire';
+renderStyleSelect.value = initRenderStyle;
 renderStyleSelect.addEventListener('change', () => this.store.set({ renderStyle: renderStyleSelect.value }));
+
+const initColormap = this.store.get('colormap') || 'viridis';
+colormapSelect.value = initColormap;
 colormapSelect.addEventListener('change', () => {
 updateSwatch(colormapSelect.value);
 this.store.set({ colormap: colormapSelect.value });
 });
-updateSwatch(this.store.get('colormap'));
+updateSwatch(initColormap);
 
 resSlider.addEventListener('input', () => {
 const v = parseInt(resSlider.value, 10);
@@ -238,6 +244,9 @@ resValLabel.textContent = `${v} × ${v}`;
 this.store.set({ resolution: v });
 });
 
+const initOpacity = Number.isFinite(this.store.get('opacity')) ? this.store.get('opacity') : 0.95;
+opacitySlider.value = initOpacity;
+opacityValLabel.textContent = `${Math.round(initOpacity * 100)}%`;
 opacitySlider.addEventListener('input', () => {
 const v = parseFloat(opacitySlider.value);
 opacityValLabel.textContent = `${Math.round(v * 100)}%`;
@@ -284,15 +293,17 @@ const surfaceModeSeg = document.getElementById('surfaceModeSeg');
 const laplacianSymRow = document.getElementById('laplacianSymRow');
 const laplacianSymmetricToggle = document.getElementById('laplacianSymmetricToggle');
 const laplacianRangeLabel = document.getElementById('laplacianRangeLabel');
-const laplacianOverlayControls = document.getElementById('laplacianOverlayControls');
+const laplacianRenderStyleRow = document.getElementById('laplacianRenderStyleRow');
+const laplacianColormapRow = document.getElementById('laplacianColormapRow');
+const laplacianOpacityRow = document.getElementById('laplacianOpacityRow');
 const laplacianRenderStyleSelect = document.getElementById('laplacianRenderStyleSelect');
 const laplacianColormapSelect = document.getElementById('laplacianColormapSelect');
 const laplacianPaletteSwatch = document.getElementById('laplacianPaletteSwatch');
 const laplacianOpacitySlider = document.getElementById('laplacianOpacitySlider');
 const laplacianOpacityValLabel = document.getElementById('laplacianOpacityValLabel');
-const renderStyleLabel = document.getElementById('renderStyleLabel');
-const colormapLabel = document.getElementById('colormapLabel');
-const opacityLabel = document.getElementById('opacityLabel');
+const primaryRenderStyleRow = document.getElementById('primaryRenderStyleRow');
+const primaryColormapRow = document.getElementById('primaryColormapRow');
+const primaryOpacityRow = document.getElementById('primaryOpacityRow');
 
 const updateLapSwatch = (name) => {
 if (laplacianPaletteSwatch) {
@@ -302,14 +313,15 @@ laplacianPaletteSwatch.style.background = ColorPalettes.toCssGradient(name);
 
 if (surfaceModeSeg) {
 const syncLaplacianUI = (mode) => {
-const isLap = mode === 'laplacian-surface' || mode === 'laplacian-color' || mode === 'both';
-const isBoth = mode === 'both';
-if (laplacianSymRow) laplacianSymRow.style.display = isLap ? '' : 'none';
-if (laplacianOverlayControls) laplacianOverlayControls.style.display = isBoth ? '' : 'none';
-if (laplacianRangeLabel && !isLap) laplacianRangeLabel.textContent = 'f(x, y, t)';
-if (renderStyleLabel) renderStyleLabel.textContent = isBoth ? 'f(x, y, t) Surface Type' : 'Surface Type';
-if (colormapLabel) colormapLabel.textContent = isBoth ? 'f(x, y, t) Color Palette' : 'Color Palette';
-if (opacityLabel) opacityLabel.textContent = isBoth ? 'f(x, y, t) Opacity' : 'Surface Opacity';
+const vis = getVisibleSurfaceControls(mode);
+if (laplacianSymRow) laplacianSymRow.style.display = vis.showLaplacianSymmetric ? '' : 'none';
+if (laplacianRenderStyleRow) laplacianRenderStyleRow.style.display = vis.showLaplacianStyle ? '' : 'none';
+if (laplacianColormapRow) laplacianColormapRow.style.display = vis.showLaplacianColormap ? '' : 'none';
+if (laplacianOpacityRow) laplacianOpacityRow.style.display = vis.showLaplacianOpacity ? '' : 'none';
+if (primaryRenderStyleRow) primaryRenderStyleRow.style.display = vis.showPrimaryStyle ? '' : 'none';
+if (primaryColormapRow) primaryColormapRow.style.display = vis.showPrimaryColormap ? '' : 'none';
+if (primaryOpacityRow) primaryOpacityRow.style.display = vis.showPrimaryOpacity ? '' : 'none';
+if (laplacianRangeLabel && !vis.showLaplacianSymmetric) laplacianRangeLabel.textContent = 'f(x, y, t)';
 };
 
 surfaceModeSeg.querySelectorAll('button').forEach(btn => {
@@ -337,14 +349,19 @@ this.store.set({ laplacianRenderStyle: laplacianRenderStyleSelect.value });
 }
 
 if (laplacianColormapSelect) {
+const initLapColormap = this.store.get('laplacianColormap') || 'thermal';
+laplacianColormapSelect.value = initLapColormap;
 laplacianColormapSelect.addEventListener('change', () => {
 updateLapSwatch(laplacianColormapSelect.value);
 this.store.set({ laplacianColormap: laplacianColormapSelect.value });
 });
-updateLapSwatch(this.store.get('laplacianColormap') || 'thermal');
+updateLapSwatch(initLapColormap);
 }
 
 if (laplacianOpacitySlider) {
+const initLapOpacity = Number.isFinite(this.store.get('laplacianOpacity')) ? this.store.get('laplacianOpacity') : 0.80;
+laplacianOpacitySlider.value = initLapOpacity;
+if (laplacianOpacityValLabel) laplacianOpacityValLabel.textContent = `${Math.round(initLapOpacity * 100)}%`;
 laplacianOpacitySlider.addEventListener('input', () => {
 const v = parseFloat(laplacianOpacitySlider.value);
 if (laplacianOpacityValLabel) laplacianOpacityValLabel.textContent = `${Math.round(v * 100)}%`;

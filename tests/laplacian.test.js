@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import { MathEngine } from '../src/math/mathEngine.js';
 import { LaplacianEngine } from '../src/math/laplacianEngine.js';
 import { SurfaceEngine } from '../src/engines/surfaceEngine.js';
-import { SURFACE_STYLES, normalizeSurfaceStyle, getSurfaceStyleShortLabel } from '../src/render/surfaceStyles.js';
+import {
+  SURFACE_STYLES,
+  normalizeSurfaceStyle,
+  getSurfaceStyleShortLabel,
+  resolveSurfaceRenderConfig,
+  getVisibleSurfaceControls,
+} from '../src/render/surfaceStyles.js';
 
 test('LaplacianEngine accurately computes ∇²f for paraboloid, harmonic saddle, and trig eigenfunction', () => {
   const math = new MathEngine();
@@ -156,4 +162,123 @@ test('SurfaceEngine generates valid coarseWireIndices for Colored Mesh rendering
   for (let i = 0; i < surface.coarseWireCount; i++) {
     assert.ok(surface.coarseWireIndices[i] < surface.vertCount);
   }
+});
+
+test('resolveSurfaceRenderConfig keeps f(x,y,t) and ∇²f independent and consistent across views', () => {
+  const base = {
+    renderStyle: 'surface',
+    colormap: 'plasma',
+    opacity: 0.75,
+    laplacianRenderStyle: 'wireframe',
+    laplacianColormap: 'inferno',
+    laplacianOpacity: 0.45,
+  };
+
+  const singleF = resolveSurfaceRenderConfig({ ...base, surfaceMode: 'scalar' });
+  const singleLap = resolveSurfaceRenderConfig({ ...base, surfaceMode: 'laplacian-surface' });
+  const both = resolveSurfaceRenderConfig({ ...base, surfaceMode: 'both' });
+
+  // Cross-view consistency: f in single view === f in mixed view
+  assert.deepEqual(singleF.primary, both.primary);
+  assert.equal(singleF.secondary, null);
+
+  // Cross-view consistency: ∇²f in single view === ∇²f in mixed view
+  assert.deepEqual(singleLap.primary, both.secondary);
+  assert.equal(singleLap.secondary, null);
+
+  // Independence: changing f's style/palette/opacity does NOT affect ∇²f
+  const changedF = {
+    ...base,
+    renderStyle: 'points',
+    colormap: 'ocean',
+    opacity: 0.3,
+  };
+  assert.deepEqual(
+    resolveSurfaceRenderConfig({ ...changedF, surfaceMode: 'laplacian-surface' }).primary,
+    singleLap.primary
+  );
+  assert.deepEqual(
+    resolveSurfaceRenderConfig({ ...changedF, surfaceMode: 'both' }).secondary,
+    both.secondary
+  );
+
+  // Independence: changing ∇²f's style/palette/opacity does NOT affect f
+  const changedLap = {
+    ...base,
+    laplacianRenderStyle: 'surface-wire',
+    laplacianColormap: 'rainbow',
+    laplacianOpacity: 0.9,
+  };
+  assert.deepEqual(
+    resolveSurfaceRenderConfig({ ...changedLap, surfaceMode: 'scalar' }).primary,
+    singleF.primary
+  );
+  assert.deepEqual(
+    resolveSurfaceRenderConfig({ ...changedLap, surfaceMode: 'both' }).primary,
+    both.primary
+  );
+});
+
+test('resolveSurfaceRenderConfig handles laplacian-color hybrid mode cleanly', () => {
+  const cfg = resolveSurfaceRenderConfig({
+    surfaceMode: 'laplacian-color',
+    renderStyle: 'surface',
+    colormap: 'viridis',
+    opacity: 0.85,
+    laplacianRenderStyle: 'wireframe',
+    laplacianColormap: 'thermal',
+    laplacianOpacity: 0.4,
+  });
+
+  assert.equal(cfg.secondary, null);
+  assert.deepEqual(cfg.primary, {
+    role: 'scalar',
+    style: 'surface',
+    opacity: 0.85,
+    colormap: 'thermal',
+    colormapSlot: 'laplacian',
+    isSecondary: false,
+  });
+});
+
+test('getVisibleSurfaceControls exposes only the relevant surface controls per view mode', () => {
+  assert.deepEqual(getVisibleSurfaceControls('scalar'), {
+    showLaplacianSymmetric: false,
+    showLaplacianStyle: false,
+    showLaplacianColormap: false,
+    showLaplacianOpacity: false,
+    showPrimaryStyle: true,
+    showPrimaryColormap: true,
+    showPrimaryOpacity: true,
+  });
+
+  assert.deepEqual(getVisibleSurfaceControls('laplacian-surface'), {
+    showLaplacianSymmetric: true,
+    showLaplacianStyle: true,
+    showLaplacianColormap: true,
+    showLaplacianOpacity: true,
+    showPrimaryStyle: false,
+    showPrimaryColormap: false,
+    showPrimaryOpacity: false,
+  });
+
+  assert.deepEqual(getVisibleSurfaceControls('laplacian-color'), {
+    showLaplacianSymmetric: true,
+    showLaplacianStyle: false,
+    showLaplacianColormap: true,
+    showLaplacianOpacity: false,
+    showPrimaryStyle: true,
+    showPrimaryColormap: false,
+    showPrimaryOpacity: true,
+  });
+
+  assert.deepEqual(getVisibleSurfaceControls('both'), {
+    showLaplacianSymmetric: true,
+    showLaplacianStyle: true,
+    showLaplacianColormap: true,
+    showLaplacianOpacity: true,
+    showPrimaryStyle: true,
+    showPrimaryColormap: true,
+    showPrimaryOpacity: true,
+  });
 });

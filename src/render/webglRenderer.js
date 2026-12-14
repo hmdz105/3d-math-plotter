@@ -1,5 +1,6 @@
 import { ColorPalettes } from './colorPalettes.js';
 import { Mat4 } from './camera3d.js';
+import { normalizeSurfaceStyle, getSurfaceStyleShortLabel } from './surfaceStyles.js';
 
 /* =========================================================================
 8. WEBGL RENDERER + 2D OVERLAY (AXES, ORIGIN (0,0,0), BLINN-PHONG, PROBE)
@@ -161,6 +162,25 @@ gl_FragColor = vColor;
 }`
 );
 
+this.colorWireProg = this.createProgram(
+`attribute vec3 aPos;
+attribute float aHeight;
+uniform mat4 uMVP;
+varying float vHeight;
+void main() {
+vHeight = aHeight;
+gl_Position = uMVP * vec4(aPos, 1.0);
+}`,
+`precision mediump float;
+varying float vHeight;
+uniform sampler2D uColormap;
+uniform float uOpacity;
+void main() {
+vec3 col = texture2D(uColormap, vec2(clamp(vHeight, 0.0, 1.0), 0.5)).rgb;
+gl_FragColor = vec4(col, uOpacity);
+}`
+);
+
 this.loc = {
 surf: {
 aPos: gl.getAttribLocation(this.surfaceProg, 'aPos'),
@@ -189,6 +209,13 @@ line: {
 aPos: gl.getAttribLocation(this.lineProg, 'aPos'),
 aColor: gl.getAttribLocation(this.lineProg, 'aColor'),
 uMVP: gl.getUniformLocation(this.lineProg, 'uMVP')
+},
+colorWire: {
+aPos: gl.getAttribLocation(this.colorWireProg, 'aPos'),
+aHeight: gl.getAttribLocation(this.colorWireProg, 'aHeight'),
+uMVP: gl.getUniformLocation(this.colorWireProg, 'uMVP'),
+uColormap: gl.getUniformLocation(this.colorWireProg, 'uColormap'),
+uOpacity: gl.getUniformLocation(this.colorWireProg, 'uOpacity')
 }
 };
 }
@@ -200,7 +227,8 @@ posBuf: gl.createBuffer(),
 normBuf: gl.createBuffer(),
 heightBuf: gl.createBuffer(),
 triIdxBuf: gl.createBuffer(),
-wireIdxBuf: gl.createBuffer()
+wireIdxBuf: gl.createBuffer(),
+coarseWireIdxBuf: gl.createBuffer()
 };
 }
 
@@ -274,6 +302,11 @@ gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, s.triIndices.subarray(0, s.triCount), gl.
 
 gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.wireIdxBuf);
 gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, s.wireIndices.subarray(0, s.wireCount), gl.DYNAMIC_DRAW);
+
+if (s.coarseWireIndices && bufs.coarseWireIdxBuf) {
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.coarseWireIdxBuf);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, s.coarseWireIndices.subarray(0, s.coarseWireCount), gl.DYNAMIC_DRAW);
+}
 }
 
 uploadMesh() {
@@ -431,13 +464,12 @@ gl.depthMask(true);
 gl.disableVertexAttribArray(this.loc.flat.aPos);
 }
 
-_drawSurfaceMesh(mesh, bufs, colormapTex, opacity, style, mvp, eye, isLight, isSecondary = false) {
+_drawSurfaceMesh(mesh, bufs, colormapTex, opacity, style, mvp, eye, isLight, isSecondary = false, disableDepthWrite = false) {
 const gl = this.gl;
 const st = this.store.state;
 if (!mesh) return;
 
-const translucent = isSecondary && opacity < 0.99;
-if (translucent) gl.depthMask(false);
+if (disableDepthWrite) gl.depthMask(false);
 
 if ((style === 'surface' || style === 'surface-wire') && mesh.triCount > 0) {
 gl.useProgram(this.surfaceProg);
@@ -477,18 +509,42 @@ gl.disableVertexAttribArray(this.loc.surf.aNormal);
 gl.disableVertexAttribArray(this.loc.surf.aHeight);
 }
 
+if (style === 'mesh' && mesh.coarseWireCount > 0 && bufs.coarseWireIdxBuf) {
+gl.useProgram(this.colorWireProg);
+gl.uniformMatrix4fv(this.loc.colorWire.uMVP, false, mvp);
+gl.uniform1f(this.loc.colorWire.uOpacity, opacity);
+
+gl.activeTexture(gl.TEXTURE0);
+gl.bindTexture(gl.TEXTURE_2D, colormapTex);
+gl.uniform1i(this.loc.colorWire.uColormap, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, bufs.posBuf);
+gl.enableVertexAttribArray(this.loc.colorWire.aPos);
+gl.vertexAttribPointer(this.loc.colorWire.aPos, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, bufs.heightBuf);
+gl.enableVertexAttribArray(this.loc.colorWire.aHeight);
+gl.vertexAttribPointer(this.loc.colorWire.aHeight, 1, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.coarseWireIdxBuf);
+gl.drawElements(gl.LINES, mesh.coarseWireCount, this.indexType, 0);
+gl.disableVertexAttribArray(this.loc.colorWire.aPos);
+gl.disableVertexAttribArray(this.loc.colorWire.aHeight);
+}
+
 if ((style === 'wireframe' || style === 'surface-wire') && mesh.wireCount > 0) {
 gl.useProgram(this.flatProg);
 gl.uniformMatrix4fv(this.loc.flat.uMVP, false, mvp);
 const resAlpha = Math.max(0.14, 0.36 - ((mesh.res - 20) / 160) * 0.18);
+const wireAlpha = Math.max(0.2, Math.min(1, opacity));
 let wireCol;
 if (isSecondary) {
 wireCol = style === 'wireframe'
-? (isLight ? [0.85, 0.25, 0.15, Math.max(0.45, opacity)] : [1.0, 0.52, 0.22, Math.max(0.45, opacity)])
+? (isLight ? [0.85, 0.25, 0.15, wireAlpha] : [1.0, 0.52, 0.22, wireAlpha])
 : (isLight ? [0.75, 0.20, 0.12, resAlpha * opacity] : [1.0, 0.65, 0.28, resAlpha * opacity]);
 } else {
 wireCol = style === 'wireframe'
-? (isLight ? [0.18, 0.28, 0.65, 0.85] : [0.48, 0.68, 1.0, 0.85])
+? (isLight ? [0.18, 0.28, 0.65, wireAlpha] : [0.48, 0.68, 1.0, wireAlpha])
 : (isLight ? [0.05, 0.08, 0.16, resAlpha * 0.85] : [0.05, 0.08, 0.16, resAlpha]);
 }
 gl.uniform4fv(this.loc.flat.uColor, wireCol);
@@ -525,7 +581,7 @@ gl.disableVertexAttribArray(this.loc.pt.aPos);
 gl.disableVertexAttribArray(this.loc.pt.aHeight);
 }
 
-if (translucent) gl.depthMask(true);
+if (disableDepthWrite) gl.depthMask(true);
 }
 
 render() {
@@ -562,12 +618,52 @@ gl.disableVertexAttribArray(this.loc.line.aColor);
 }
 
 if (st.showSurface !== false) {
-const style = st.renderStyle;
-this._drawSurfaceMesh(this.surface, this.primaryBufs, this.colormapTex, st.opacity, style, mvp, eye, isLight, false);
+const primaryStyle = normalizeSurfaceStyle(st.renderStyle, 'surface-wire');
+const primaryOpacity = Number.isFinite(st.opacity) ? st.opacity : 0.95;
 
 if (st.surfaceMode === 'both' && this.laplacianSurface) {
-const lapOpacity = Number.isFinite(st.laplacianOpacity) ? st.laplacianOpacity : 0.55;
-this._drawSurfaceMesh(this.laplacianSurface, this.laplacianBufs, this.lapColormapTex, lapOpacity, style, mvp, eye, isLight, true);
+const lapStyle = normalizeSurfaceStyle(st.laplacianRenderStyle, 'mesh');
+const lapOpacity = Number.isFinite(st.laplacianOpacity) ? st.laplacianOpacity : 0.80;
+const isFilled = (s) => s === 'surface' || s === 'surface-wire';
+const pFill = isFilled(primaryStyle);
+const lFill = isFilled(lapStyle);
+
+const primaryArgs = [this.surface, this.primaryBufs, this.colormapTex, primaryOpacity, primaryStyle, mvp, eye, isLight, false];
+const lapArgs = [this.laplacianSurface, this.laplacianBufs, this.lapColormapTex, lapOpacity, lapStyle, mvp, eye, isLight, true];
+
+if (pFill && lFill) {
+if (lapOpacity > primaryOpacity + 0.05) {
+this._drawSurfaceMesh(...lapArgs, false);
+this._drawSurfaceMesh(...primaryArgs, primaryOpacity < 0.99);
+} else {
+this._drawSurfaceMesh(...primaryArgs, false);
+this._drawSurfaceMesh(...lapArgs, lapOpacity < 0.99);
+}
+} else if (pFill !== lFill) {
+const filledOpacity = pFill ? primaryOpacity : lapOpacity;
+if (filledOpacity < 0.85) {
+if (pFill) {
+this._drawSurfaceMesh(...lapArgs, false);
+this._drawSurfaceMesh(...primaryArgs, false);
+} else {
+this._drawSurfaceMesh(...primaryArgs, false);
+this._drawSurfaceMesh(...lapArgs, false);
+}
+} else {
+if (pFill) {
+this._drawSurfaceMesh(...primaryArgs, false);
+this._drawSurfaceMesh(...lapArgs, false);
+} else {
+this._drawSurfaceMesh(...lapArgs, false);
+this._drawSurfaceMesh(...primaryArgs, false);
+}
+}
+} else {
+this._drawSurfaceMesh(...primaryArgs, false);
+this._drawSurfaceMesh(...lapArgs, false);
+}
+} else {
+this._drawSurfaceMesh(this.surface, this.primaryBufs, this.colormapTex, primaryOpacity, primaryStyle, mvp, eye, isLight, false, false);
 }
 }
 
@@ -815,16 +911,36 @@ this._drawDualSurfaceLegend(ctx, w, h, st, isLight);
 }
 
 _drawDualSurfaceLegend(ctx, w, h, st, isLight) {
+const primaryStyle = normalizeSurfaceStyle(st.renderStyle, 'surface-wire');
+const primaryOpacity = Number.isFinite(st.opacity) ? st.opacity : 0.95;
+const lapStyle = normalizeSurfaceStyle(st.laplacianRenderStyle, 'mesh');
+const lapOpacity = Number.isFinite(st.laplacianOpacity) ? st.laplacianOpacity : 0.80;
+
 const items = [
-{ label: `f(x,y,t)  ${Math.round((st.opacity ?? 0.95) * 100)}%`, palette: st.colormap || 'viridis' },
-{ label: `∇²f       ${Math.round((st.laplacianOpacity ?? 0.55) * 100)}%`, palette: st.laplacianColormap || 'thermal' }
+{
+label: `f(x,y,t) · ${getSurfaceStyleShortLabel(primaryStyle)} · ${Math.round(primaryOpacity * 100)}%`,
+palette: st.colormap || 'viridis',
+style: primaryStyle,
+isSecondary: false
+},
+{
+label: `∇²f · ${getSurfaceStyleShortLabel(lapStyle)} · ${Math.round(lapOpacity * 100)}%`,
+palette: st.laplacianColormap || 'thermal',
+style: lapStyle,
+isSecondary: true
+}
 ];
-const boxW = 192;
+
+ctx.save();
+ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
+const swW = 34;
+const swH = 9;
+const maxTextWidth = Math.max(...items.map((item) => ctx.measureText(item.label).width));
+const boxW = Math.max(210, Math.ceil(maxTextWidth) + swW + 28);
 const boxH = 48;
 const x = 14;
 const y = Math.max(60, h - boxH - 68);
 
-ctx.save();
 ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.88)' : 'rgba(10, 16, 30, 0.84)';
 ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(148, 163, 184, 0.25)';
 ctx.lineWidth = 1;
@@ -832,15 +948,17 @@ this.drawRoundedRect(ctx, x, y, boxW, boxH, 8);
 ctx.fill();
 ctx.stroke();
 
-ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
 ctx.textAlign = 'left';
 ctx.textBaseline = 'middle';
 
 items.forEach((item, idx) => {
 const rowY = y + 15 + idx * 19;
 const swX = x + 10;
-const swW = 34;
-const swH = 9;
+if (item.style === 'wireframe') {
+ctx.fillStyle = item.isSecondary
+? (isLight ? '#d94026' : '#ff8538')
+: (isLight ? '#2e47a6' : '#7aadff');
+} else {
 const bytes = ColorPalettes.buildTextureBytes(item.palette, 32);
 const grad = ctx.createLinearGradient(swX, 0, swX + swW, 0);
 for (let s = 0; s <= 4; s++) {
@@ -848,6 +966,7 @@ const bi = Math.min(31, Math.round((s / 4) * 31)) * 4;
 grad.addColorStop(s / 4, `rgb(${bytes[bi]},${bytes[bi + 1]},${bytes[bi + 2]})`);
 }
 ctx.fillStyle = grad;
+}
 this.drawRoundedRect(ctx, swX, rowY - swH * 0.5, swW, swH, 3);
 ctx.fill();
 

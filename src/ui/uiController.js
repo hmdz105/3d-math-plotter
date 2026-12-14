@@ -285,10 +285,14 @@ const laplacianSymRow = document.getElementById('laplacianSymRow');
 const laplacianSymmetricToggle = document.getElementById('laplacianSymmetricToggle');
 const laplacianRangeLabel = document.getElementById('laplacianRangeLabel');
 const laplacianOverlayControls = document.getElementById('laplacianOverlayControls');
+const laplacianRenderStyleSelect = document.getElementById('laplacianRenderStyleSelect');
 const laplacianColormapSelect = document.getElementById('laplacianColormapSelect');
 const laplacianPaletteSwatch = document.getElementById('laplacianPaletteSwatch');
 const laplacianOpacitySlider = document.getElementById('laplacianOpacitySlider');
 const laplacianOpacityValLabel = document.getElementById('laplacianOpacityValLabel');
+const renderStyleLabel = document.getElementById('renderStyleLabel');
+const colormapLabel = document.getElementById('colormapLabel');
+const opacityLabel = document.getElementById('opacityLabel');
 
 const updateLapSwatch = (name) => {
 if (laplacianPaletteSwatch) {
@@ -299,9 +303,13 @@ laplacianPaletteSwatch.style.background = ColorPalettes.toCssGradient(name);
 if (surfaceModeSeg) {
 const syncLaplacianUI = (mode) => {
 const isLap = mode === 'laplacian-surface' || mode === 'laplacian-color' || mode === 'both';
+const isBoth = mode === 'both';
 if (laplacianSymRow) laplacianSymRow.style.display = isLap ? '' : 'none';
-if (laplacianOverlayControls) laplacianOverlayControls.style.display = mode === 'both' ? '' : 'none';
+if (laplacianOverlayControls) laplacianOverlayControls.style.display = isBoth ? '' : 'none';
 if (laplacianRangeLabel && !isLap) laplacianRangeLabel.textContent = 'f(x, y, t)';
+if (renderStyleLabel) renderStyleLabel.textContent = isBoth ? 'f(x, y, t) Surface Type' : 'Surface Type';
+if (colormapLabel) colormapLabel.textContent = isBoth ? 'f(x, y, t) Color Palette' : 'Color Palette';
+if (opacityLabel) opacityLabel.textContent = isBoth ? 'f(x, y, t) Opacity' : 'Surface Opacity';
 };
 
 surfaceModeSeg.querySelectorAll('button').forEach(btn => {
@@ -318,6 +326,13 @@ syncLaplacianUI(this.store.get('surfaceMode') || 'scalar');
 if (laplacianSymmetricToggle) {
 laplacianSymmetricToggle.addEventListener('change', () => {
 this.store.set({ laplacianSymmetric: laplacianSymmetricToggle.checked });
+});
+}
+
+if (laplacianRenderStyleSelect) {
+laplacianRenderStyleSelect.value = this.store.get('laplacianRenderStyle') || 'mesh';
+laplacianRenderStyleSelect.addEventListener('change', () => {
+this.store.set({ laplacianRenderStyle: laplacianRenderStyleSelect.value });
 });
 }
 

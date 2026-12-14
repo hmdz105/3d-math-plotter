@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { MathEngine } from '../src/math/mathEngine.js';
 import { LaplacianEngine } from '../src/math/laplacianEngine.js';
 import { SurfaceEngine } from '../src/engines/surfaceEngine.js';
+import { SURFACE_STYLES, normalizeSurfaceStyle, getSurfaceStyleShortLabel } from '../src/render/surfaceStyles.js';
 
 test('LaplacianEngine accurately computes ∇²f for paraboloid, harmonic saddle, and trig eigenfunction', () => {
   const math = new MathEngine();
@@ -117,4 +118,42 @@ test('Dual-surface mode builds primary f(x,y,t) and secondary ∇²f meshes inde
   );
   assert.ok(Math.abs(pMath.z - Math.sin(1.5)) < 1e-4);
   assert.ok(Math.abs(lMath.z - -2 * Math.sin(1.5)) < 1e-3);
+});
+
+test('SURFACE_STYLES registry validates and formats all supported surface types', () => {
+  const ids = SURFACE_STYLES.map((s) => s.id);
+  for (const expected of ['surface-wire', 'surface', 'mesh', 'wireframe', 'points']) {
+    assert.ok(ids.includes(expected), `Missing surface style "${expected}"`);
+    assert.equal(normalizeSurfaceStyle(expected), expected);
+    const short = getSurfaceStyleShortLabel(expected);
+    assert.equal(typeof short, 'string');
+    assert.ok(short.length > 0);
+  }
+  assert.equal(normalizeSurfaceStyle('unknown-style', 'mesh'), 'mesh');
+  assert.equal(normalizeSurfaceStyle(undefined), 'surface-wire');
+  assert.equal(getSurfaceStyleShortLabel('unknown-style'), 'Solid+Wire');
+});
+
+test('SurfaceEngine generates valid coarseWireIndices for Colored Mesh rendering', () => {
+  const math = new MathEngine();
+  math.compile('sin(x) * cos(y)');
+  const surface = new SurfaceEngine(math);
+
+  surface.build({
+    resolution: 96,
+    xMin: -5,
+    xMax: 5,
+    yMin: -5,
+    yMax: 5,
+    zScale: 1.0,
+    t: 0,
+    surfaceMode: 'scalar',
+  }, true);
+
+  assert.ok(surface.coarseWireCount > 0);
+  assert.equal(surface.coarseWireCount % 2, 0);
+  assert.ok(surface.coarseWireCount < surface.wireCount);
+  for (let i = 0; i < surface.coarseWireCount; i++) {
+    assert.ok(surface.coarseWireIndices[i] < surface.vertCount);
+  }
 });

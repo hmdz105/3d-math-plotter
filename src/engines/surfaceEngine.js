@@ -15,8 +15,10 @@ this.rawColorValues = null;
 this.validMask = null;
 this.triIndices = null;
 this.wireIndices = null;
+this.coarseWireIndices = null;
 this.triCount = 0;
 this.wireCount = 0;
+this.coarseWireCount = 0;
 this.vertCount = 0;
 this.zMin = -1;
 this.zMax = 1;
@@ -38,6 +40,7 @@ const N = Math.max(12, Math.min(useUint32 ? 180 : 120, Math.round(state.resoluti
 const cols = N + 1;
 const rows = N + 1;
 const vertCount = cols * rows;
+const coarseStride = Math.max(1, Math.round(N / 24));
 
 if (this.res !== N || !this.positions) {
 this.res = N;
@@ -50,6 +53,7 @@ this.validMask = new Uint8Array(vertCount);
 const IdxArray = useUint32 ? Uint32Array : Uint16Array;
 this.triIndices = new IdxArray(N * N * 6);
 this.wireIndices = new IdxArray(N * (N + 1) * 4);
+this.coarseWireIndices = new IdxArray(4 * N * (Math.floor(N / coarseStride) + 3));
 }
 
 const xMin = state.xMin;
@@ -230,6 +234,35 @@ this.wireIndices[wi++] = c;
 
 this.triCount = ti;
 this.wireCount = wi;
+
+let cwi = 0;
+const coarseLines = [];
+for (let k = 0; k <= N; k += coarseStride) coarseLines.push(k);
+if (coarseLines[coarseLines.length - 1] !== N) coarseLines.push(N);
+
+for (let r = 0; r < coarseLines.length; r++) {
+const j = coarseLines[r];
+for (let i = 0; i < N; i++) {
+const a = j * cols + i;
+const b = a + 1;
+if (vm[a] && vm[b]) {
+this.coarseWireIndices[cwi++] = a;
+this.coarseWireIndices[cwi++] = b;
+}
+}
+}
+for (let c = 0; c < coarseLines.length; c++) {
+const i = coarseLines[c];
+for (let j = 0; j < N; j++) {
+const a = j * cols + i;
+const cIdx = a + cols;
+if (vm[a] && vm[cIdx]) {
+this.coarseWireIndices[cwi++] = a;
+this.coarseWireIndices[cwi++] = cIdx;
+}
+}
+}
+this.coarseWireCount = cwi;
 }
 
 worldToMath(wx, wy, wz) {

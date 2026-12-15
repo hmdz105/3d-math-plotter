@@ -116,20 +116,29 @@ test('Ball collides with multiple plotted surfaces (e.g. Both f + ∇²f mode)',
   assert.ok(Math.abs(physics.balls[0].z - (upperSample.z + 0.15)) < 0.06);
 });
 
-test('BallPhysicsEngine.pour enforces maxBalls cap and clear() removes all balls', () => {
-  assert.equal(new BallPhysicsEngine().maxBalls, 400);
+test('BallPhysicsEngine.pour adds new balls cumulatively without removing previous balls', () => {
   const flat = makeSurface('0');
-  const physics = new BallPhysicsEngine({ maxBalls: 25 });
   let seed = 42;
   const rng = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
 
-  assert.equal(physics.pour([flat], 16, rng), 16);
-  assert.equal(physics.pour([flat], 16, rng), 25);
+  // Default engine accumulates pours (e.g. 400 + 400 = 800) without clearing previous balls
+  const physics = new BallPhysicsEngine();
+  assert.equal(physics.pour([flat], 400, rng), 400);
+  const firstBall = physics.balls[0];
+  assert.equal(physics.pour([flat], 400, rng), 800);
+  assert.equal(physics.balls[0], firstBall, 'Previously poured balls must remain untouched');
   physics.clear();
   assert.equal(physics.count, 0);
+
+  // Explicit maxBalls caps total without evicting existing balls
+  const capped = new BallPhysicsEngine({ maxBalls: 25 });
+  assert.equal(capped.pour([flat], 16, rng), 16);
+  const keptFirst = capped.balls[0];
+  assert.equal(capped.pour([flat], 16, rng), 25);
+  assert.equal(capped.balls[0], keptFirst, 'Explicit maxBalls cap must not evict existing balls');
 });
 
 test('BallPhysicsEngine updates ball size and color mode live for existing and new balls', () => {

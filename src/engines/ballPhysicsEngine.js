@@ -21,7 +21,7 @@ export class BallPhysicsEngine {
     this.airDrag = options.airDrag ?? 0.04;
     this.ballRadius = options.ballRadius ?? 0.15;
     this.ballMass = Math.max(0.1, Math.min(20.0, options.ballMass ?? 1.0));
-    this.maxBalls = options.maxBalls ?? 400;
+    this.maxBalls = options.maxBalls ?? Infinity;
     this.substeps = options.substeps ?? 4;
     this.killZ = options.killZ ?? -14;
     this.colorMode = options.colorMode ?? 'multi';
@@ -237,7 +237,7 @@ export class BallPhysicsEngine {
 
     for (let i = 0; i < count; i++) {
       if (this.balls.length >= this.maxBalls) {
-        this.balls.shift();
+        break;
       }
       const x = (rng() * 2 - 1) * halfX;
       const y = (rng() * 2 - 1) * halfY;
@@ -457,12 +457,33 @@ export class BallPhysicsEngine {
         }
       }
 
+      // 1D sweep-and-prune along X keeps cumulative high ball counts (400-1200+) fast
+      if (!this._order || this._order.length !== n) {
+        this._order = new Int32Array(n);
+        for (let k = 0; k < n; k++) this._order[k] = k;
+      }
+      const order = this._order;
+      for (let k = 1; k < n; k++) {
+        const idx = order[k];
+        const key = this.balls[idx].x - this.balls[idx].r;
+        let m = k - 1;
+        while (m >= 0 && (this.balls[order[m]].x - this.balls[order[m]].r) > key) {
+          order[m + 1] = order[m];
+          m--;
+        }
+        order[m + 1] = idx;
+      }
+
       // Mass-weighted ball-to-ball collision resolution with Coulomb friction & inelastic resting contacts
-      for (let i = 0; i < n; i++) {
+      for (let oi = 0; oi < n; oi++) {
+        const i = order[oi];
         const a = this.balls[i];
+        const aMaxX = a.x + a.r;
         const wa = 1 / (a.m > 0 ? a.m : this.ballMass);
-        for (let j = i + 1; j < n; j++) {
+        for (let oj = oi + 1; oj < n; oj++) {
+          const j = order[oj];
           const b = this.balls[j];
+          if (b.x - b.r >= aMaxX) break;
           const dx = b.x - a.x;
           const dy = b.y - a.y;
           const dz = b.z - a.z;

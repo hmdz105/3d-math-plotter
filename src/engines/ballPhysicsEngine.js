@@ -21,7 +21,7 @@ export class BallPhysicsEngine {
     this.airDrag = options.airDrag ?? 0.04;
     this.ballRadius = options.ballRadius ?? 0.15;
     this.ballMass = Math.max(0.1, Math.min(20.0, options.ballMass ?? 1.0));
-    this.maxBalls = options.maxBalls ?? 200;
+    this.maxBalls = options.maxBalls ?? 400;
     this.substeps = options.substeps ?? 4;
     this.killZ = options.killZ ?? -14;
     this.colorMode = options.colorMode ?? 'multi';

@@ -117,6 +117,7 @@ test('Ball collides with multiple plotted surfaces (e.g. Both f + ∇²f mode)',
 });
 
 test('BallPhysicsEngine.pour enforces maxBalls cap and clear() removes all balls', () => {
+  assert.equal(new BallPhysicsEngine().maxBalls, 400);
   const flat = makeSurface('0');
   const physics = new BallPhysicsEngine({ maxBalls: 25 });
   let seed = 42;

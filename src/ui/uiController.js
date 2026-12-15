@@ -711,6 +711,8 @@ const ballCountSlider = document.getElementById('ballCountSlider');
 const ballCountValLabel = document.getElementById('ballCountValLabel');
 const ballRadiusSlider = document.getElementById('ballRadiusSlider');
 const ballRadiusValLabel = document.getElementById('ballRadiusValLabel');
+const ballFrictionSlider = document.getElementById('ballFrictionSlider');
+const ballFrictionValLabel = document.getElementById('ballFrictionValLabel');
 const ballColorModeSeg = document.getElementById('ballColorModeSeg');
 const ballCustomColorRow = document.getElementById('ballCustomColorRow');
 const ballColorInput = document.getElementById('ballColorInput');
@@ -727,6 +729,13 @@ ballRadiusSlider.addEventListener('input', () => {
 const v = parseFloat(ballRadiusSlider.value);
 if (ballRadiusValLabel) ballRadiusValLabel.textContent = v.toFixed(2);
 this.store.set({ ballRadius: v });
+});
+}
+if (ballFrictionSlider) {
+ballFrictionSlider.addEventListener('input', () => {
+const v = parseFloat(ballFrictionSlider.value);
+if (ballFrictionValLabel) ballFrictionValLabel.textContent = v.toFixed(2);
+this.store.set({ ballFriction: v });
 });
 }
 if (ballColorModeSeg) {

@@ -17,6 +17,7 @@ export class BallPhysicsEngine {
     this.gravity = options.gravity ?? 9.8;
     this.restitution = options.restitution ?? 0.28;
     this.rollingDrag = options.rollingDrag ?? 0.35;
+    this.friction = Math.max(0, Math.min(2.0, options.friction ?? 0.45));
     this.airDrag = options.airDrag ?? 0.04;
     this.ballRadius = options.ballRadius ?? 0.15;
     this.maxBalls = options.maxBalls ?? 200;
@@ -42,6 +43,11 @@ export class BallPhysicsEngine {
     for (let i = 0; i < this.balls.length; i++) {
       this.balls[i].r = r;
     }
+  }
+
+  setFriction(mu) {
+    const f = Number(mu);
+    this.friction = Number.isFinite(f) ? Math.max(0, Math.min(2.0, f)) : 0.45;
   }
 
   setColorConfig(mode, hex) {
@@ -328,7 +334,8 @@ export class BallPhysicsEngine {
     }
 
     const airFactor = Math.exp(-this.airDrag * subDt);
-    const rollFactor = Math.exp(-this.rollingDrag * subDt);
+    const mu = this.friction;
+    const rollFactor = mu > 0 ? Math.exp(-this.rollingDrag * (0.08 + 1.8 * mu) * subDt) : 1;
 
     for (let stepIdx = 0; stepIdx < substeps; stepIdx++) {
       for (let i = 0; i < this.balls.length; i++) {
@@ -346,6 +353,7 @@ export class BallPhysicsEngine {
 
         let grounded = false;
         let cnx = 0, cny = 0, cnz = 1;
+        let normalImpulse = 0;
         for (let si = 0; si < active.length; si++) {
           const hit = BallPhysicsEngine.sampleSurface(active[si], b.x, b.y);
           if (!hit) continue;
@@ -365,6 +373,7 @@ export class BallPhysicsEngine {
               b.vx += impulse * hit.nx;
               b.vy += impulse * hit.ny;
               b.vz += impulse * hit.nz;
+              normalImpulse += impulse;
             }
             grounded = true;
             cnx = hit.nx;
@@ -374,19 +383,51 @@ export class BallPhysicsEngine {
         }
 
         if (grounded) {
-          b.vx *= rollFactor;
-          b.vy *= rollFactor;
-          b.vz *= rollFactor;
+          // Coulomb tangential friction impulse between solid sphere (I = 2/5 m r^2) and surface
+          if (mu > 0) {
+            const vn = b.vx * cnx + b.vy * cny + b.vz * cnz;
+            const vtx = b.vx - vn * cnx;
+            const vty = b.vy - vn * cny;
+            const vtz = b.vz - vn * cnz;
 
-          // Exact no-slip rolling angular velocity: ω = (n × v_t) / r
-          const vn = b.vx * cnx + b.vy * cny + b.vz * cnz;
-          const vtx = b.vx - vn * cnx;
-          const vty = b.vy - vn * cny;
-          const vtz = b.vz - vn * cnz;
-          const invR = 1 / Math.max(0.02, b.r);
-          b.wx = (cny * vtz - cnz * vty) * invR;
-          b.wy = (cnz * vtx - cnx * vtz) * invR;
-          b.wz = (cnx * vty - cny * vtx) * invR;
+            // Contact-point slip velocity: v_slip = v_t - r * (ω × n)
+            const wxnX = b.wy * cnz - b.wz * cny;
+            const wxnY = b.wz * cnx - b.wx * cnz;
+            const wxnZ = b.wx * cny - b.wy * cnx;
+            const sx = vtx - b.r * wxnX;
+            const sy = vty - b.r * wxnY;
+            const sz = vtz - b.r * wxnZ;
+            const slipSpeed = Math.hypot(sx, sy, sz);
+
+            if (slipSpeed > 1e-6) {
+              // Normal impulse per unit mass during this substep: impact + gravity normal support
+              const jn = Math.max(0, normalImpulse) + this.gravity * Math.max(0, cnz) * subDt;
+              const jNoSlip = (2 / 7) * slipSpeed;
+              const jMag = Math.min(jNoSlip, mu * jn);
+              const invSlip = 1 / slipSpeed;
+              const jtx = -sx * invSlip * jMag;
+              const jty = -sy * invSlip * jMag;
+              const jtz = -sz * invSlip * jMag;
+
+              b.vx += jtx;
+              b.vy += jty;
+              b.vz += jtz;
+
+              // Rotational impulse: Δω = -(5 / 2r) * (n × j_t)
+              const inv2r = 2.5 / Math.max(0.02, b.r);
+              b.wx -= (cny * jtz - cnz * jty) * inv2r;
+              b.wy -= (cnz * jtx - cnx * jtz) * inv2r;
+              b.wz -= (cnx * jty - cny * jtx) * inv2r;
+            }
+
+            // Rolling resistance scaled by surface friction coefficient
+            b.vx *= rollFactor;
+            b.vy *= rollFactor;
+            b.vz *= rollFactor;
+            b.wx *= rollFactor;
+            b.wy *= rollFactor;
+            b.wz *= rollFactor;
+          }
         } else {
           b.wx *= airFactor;
           b.wy *= airFactor;

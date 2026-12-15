@@ -203,3 +203,46 @@ test('BallPhysicsEngine tracks true 3D rolling quaternion and builds orthonormal
   assert.ok(Math.abs(dot01) < 1e-5 && Math.abs(dot02) < 1e-5 && Math.abs(dot12) < 1e-5);
 });
 
+test('BallPhysicsEngine surface friction controls sliding vs rolling spin and damping', () => {
+  const slope = makeSurface('-0.35 * x');
+  const spawnBall = () => ({
+    x: -2.0,
+    y: 0,
+    z: BallPhysicsEngine.sampleSurface(slope, -2.0, 0).z + 0.25,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    wx: 0,
+    wy: 0,
+    wz: 0,
+    q: [0, 0, 0, 1],
+    r: 0.2,
+    color: [1, 0, 0],
+  });
+
+  const ice = new BallPhysicsEngine({ ballRadius: 0.2, friction: 0.0 });
+  const grippy = new BallPhysicsEngine({ ballRadius: 0.2, friction: 1.0 });
+  ice.balls.push(spawnBall());
+  grippy.balls.push(spawnBall());
+
+  for (let f = 0; f < 60; f++) {
+    ice.step(1 / 60, [slope]);
+    grippy.step(1 / 60, [slope]);
+  }
+
+  // On frictionless ice (mu = 0), ball slides down without spinning and travels farther
+  assert.equal(ice.balls[0].wy, 0, 'Frictionless surface should not impart rolling spin');
+  assert.ok(grippy.balls[0].wy > 2.0, `High-friction surface should spin ball up, got wy=${grippy.balls[0].wy}`);
+  assert.ok(
+    ice.balls[0].x > grippy.balls[0].x,
+    `Ice ball (${ice.balls[0].x.toFixed(2)}) should slide farther than high-friction ball (${grippy.balls[0].x.toFixed(2)})`
+  );
+
+  // setFriction clamps to [0, 2]
+  grippy.setFriction(-5);
+  assert.equal(grippy.friction, 0);
+  grippy.setFriction(9);
+  assert.equal(grippy.friction, 2.0);
+});
+
+

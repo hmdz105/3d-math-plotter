@@ -279,5 +279,40 @@ test('BallPhysicsEngine mass controls rolling momentum, drag, and unequal-mass c
   assert.equal(col.ballMass, 20.0);
 });
 
+test('Stacked balls poured over existing balls in a bowl settle to a complete stop without perpetual spinning', () => {
+  const bowl = makeSurface('0.2 * (x^2 + y^2)');
+  const physics = new BallPhysicsEngine({ ballRadius: 0.22, friction: 0.45 });
+
+  // Deterministic RNG so the test is 100% reproducible
+  let seed = 1337;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  // Pour first wave and let them collect in the bowl
+  physics.pour([bowl], 8, rng);
+  for (let f = 0; f < 180; f++) {
+    physics.step(1 / 60, [bowl]);
+  }
+
+  // Pour a second wave directly on top of the settled cluster
+  physics.pour([bowl], 8, rng);
+  for (let f = 0; f < 480; f++) {
+    physics.step(1 / 60, [bowl]);
+  }
+
+  assert.ok(physics.count >= 10, `Expected stacked cluster in bowl, got ${physics.count} balls`);
+  let maxLin = 0;
+  let maxAng = 0;
+  for (const b of physics.balls) {
+    maxLin = Math.max(maxLin, Math.hypot(b.vx, b.vy, b.vz));
+    maxAng = Math.max(maxAng, Math.hypot(b.wx, b.wy, b.wz));
+  }
+  assert.ok(maxLin < 0.05, `Stacked balls should come to rest linearly, got maxLin=${maxLin.toFixed(4)}`);
+  assert.ok(maxAng < 0.15, `Stacked balls should stop rotating, got maxAng=${maxAng.toFixed(4)}`);
+});
+
+
 
 

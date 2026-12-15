@@ -346,9 +346,16 @@ export class BallPhysicsEngine {
 
     const mu = this.friction;
     const baseRollDrag = mu > 0 ? this.rollingDrag * (0.08 + 1.8 * mu) : 0;
+    const ballBallMu = Math.max(0.25, Math.min(0.85, 0.25 + 0.45 * mu));
+    const ballContactDamp = Math.exp(-2.8 * subDt);
+    const settleDamp = Math.exp(-10.0 * subDt);
 
     for (let stepIdx = 0; stepIdx < substeps; stepIdx++) {
-      for (let i = 0; i < this.balls.length; i++) {
+      const n = this.balls.length;
+      const groundedFlags = new Uint8Array(n);
+      const ballContactFlags = new Uint8Array(n);
+
+      for (let i = 0; i < n; i++) {
         const b = this.balls[i];
         if (!b.q) b.q = [0, 0, 0, 1];
         if (b.wx === undefined) { b.wx = 0; b.wy = 0; b.wz = 0; }
@@ -397,6 +404,7 @@ export class BallPhysicsEngine {
         }
 
         if (grounded) {
+          groundedFlags[i] = 1;
           // Coulomb tangential friction impulse between solid sphere (I = 2/5 m r^2) and surface
           if (mu > 0) {
             const vn = b.vx * cnx + b.vy * cny + b.vz * cnz;
@@ -447,12 +455,9 @@ export class BallPhysicsEngine {
           b.wy *= airFactor;
           b.wz *= airFactor;
         }
-
-        BallPhysicsEngine.integrateQuat(b.q, b.wx, b.wy, b.wz, subDt);
       }
 
-      // Mass-weighted ball-to-ball collision resolution (momentum conservation)
-      const n = this.balls.length;
+      // Mass-weighted ball-to-ball collision resolution with Coulomb friction & inelastic resting contacts
       for (let i = 0; i < n; i++) {
         const a = this.balls[i];
         const wa = 1 / (a.m > 0 ? a.m : this.ballMass);
@@ -464,15 +469,25 @@ export class BallPhysicsEngine {
           const minDist = a.r + b.r;
           const d2 = dx * dx + dy * dy + dz * dz;
           if (d2 > 1e-10 && d2 < minDist * minDist) {
+            ballContactFlags[i] = 1;
+            ballContactFlags[j] = 1;
+
             const d = Math.sqrt(d2);
             const nx = dx / d;
             const ny = dy / d;
             const nz = dz / d;
             const wb = 1 / (b.m > 0 ? b.m : this.ballMass);
             const totalW = wa + wb;
-            const overlap = minDist - d;
-            const sepA = overlap * (wa / totalW);
-            const sepB = overlap * (wb / totalW);
+
+            // Avoid pushing a grounded bottom ball downward into the surface (prevents bounce-pumping)
+            const aGroundedUnderB = groundedFlags[i] && !groundedFlags[j] && nz > 0.25;
+            const bGroundedUnderA = groundedFlags[j] && !groundedFlags[i] && nz < -0.25;
+            const overlap = (minDist - d) * 0.85;
+            let sepA = overlap * (wa / totalW);
+            let sepB = overlap * (wb / totalW);
+            if (aGroundedUnderB) { sepA = 0; sepB = overlap; }
+            else if (bGroundedUnderA) { sepA = overlap; sepB = 0; }
+
             a.x -= nx * sepA;
             a.y -= ny * sepA;
             a.z -= nz * sepA;
@@ -484,17 +499,130 @@ export class BallPhysicsEngine {
             const rvy = b.vy - a.vy;
             const rvz = b.vz - a.vz;
             const rvn = rvx * nx + rvy * ny + rvz * nz;
+            let jn = 0;
             if (rvn < 0) {
-              const imp = (-(1 + 0.45) * rvn) / totalW;
-              a.vx -= imp * wa * nx;
-              a.vy -= imp * wa * ny;
-              a.vz -= imp * wa * nz;
-              b.vx += imp * wb * nx;
-              b.vy += imp * wb * ny;
-              b.vz += imp * wb * nz;
+              const e = Math.abs(rvn) > 0.75 ? 0.35 : 0;
+              jn = (-(1 + e) * rvn) / totalW;
+              a.vx -= jn * wa * nx;
+              a.vy -= jn * wa * ny;
+              a.vz -= jn * wa * nz;
+              b.vx += jn * wb * nx;
+              b.vy += jn * wb * ny;
+              b.vz += jn * wb * nz;
+            }
+
+            // Ball-to-ball tangential friction at contact point (damps relative slip & spin)
+            const vcaX = a.vx + a.r * (a.wy * nz - a.wz * ny);
+            const vcaY = a.vy + a.r * (a.wz * nx - a.wx * nz);
+            const vcaZ = a.vz + a.r * (a.wx * ny - a.wy * nx);
+            const vcbX = b.vx - b.r * (b.wy * nz - b.wz * ny);
+            const vcbY = b.vy - b.r * (b.wz * nx - b.wx * nz);
+            const vcbZ = b.vz - b.r * (b.wx * ny - b.wy * nx);
+
+            const relX = vcbX - vcaX;
+            const relY = vcbY - vcaY;
+            const relZ = vcbZ - vcaZ;
+            const relN = relX * nx + relY * ny + relZ * nz;
+            const slipX = relX - relN * nx;
+            const slipY = relY - relN * ny;
+            const slipZ = relZ - relN * nz;
+            const slipSpeed = Math.hypot(slipX, slipY, slipZ);
+
+            if (slipSpeed > 1e-6) {
+              const supportJn = (this.gravity * Math.abs(nz) * subDt) / totalW;
+              const jNoSlip = slipSpeed / (3.5 * totalW);
+              const jtMag = Math.min(jNoSlip, ballBallMu * (jn + supportJn));
+              const invSlip = 1 / slipSpeed;
+              const jtx = -slipX * invSlip * jtMag;
+              const jty = -slipY * invSlip * jtMag;
+              const jtz = -slipZ * invSlip * jtMag;
+
+              a.vx -= jtx * wa;
+              a.vy -= jty * wa;
+              a.vz -= jtz * wa;
+              b.vx += jtx * wb;
+              b.vy += jty * wb;
+              b.vz += jtz * wb;
+
+              const nxjtX = ny * jtz - nz * jty;
+              const nxjtY = nz * jtx - nx * jtz;
+              const nxjtZ = nx * jty - ny * jtx;
+              const rotA = (2.5 * wa) / Math.max(0.02, a.r);
+              const rotB = (2.5 * wb) / Math.max(0.02, b.r);
+              a.wx -= nxjtX * rotA;
+              a.wy -= nxjtY * rotA;
+              a.wz -= nxjtZ * rotA;
+              b.wx -= nxjtX * rotB;
+              b.wy -= nxjtY * rotB;
+              b.wz -= nxjtZ * rotB;
+            }
+
+            // Resting contact damping between touching balls so clusters & stacks settle cleanly
+            if (Math.abs(rvn) < 0.75) {
+              a.vx *= ballContactDamp;
+              a.vy *= ballContactDamp;
+              a.vz *= ballContactDamp;
+              a.wx *= ballContactDamp;
+              a.wy *= ballContactDamp;
+              a.wz *= ballContactDamp;
+              b.vx *= ballContactDamp;
+              b.vy *= ballContactDamp;
+              b.vz *= ballContactDamp;
+              b.wx *= ballContactDamp;
+              b.wy *= ballContactDamp;
+              b.wz *= ballContactDamp;
             }
           }
         }
+      }
+
+      // Post-collision surface re-clamp (prevents bottom balls being pushed below surface) + sleep damping + orientation integration
+      for (let i = 0; i < n; i++) {
+        const b = this.balls[i];
+        if (ballContactFlags[i]) {
+          for (let si = 0; si < active.length; si++) {
+            const hit = BallPhysicsEngine.sampleSurface(active[si], b.x, b.y);
+            if (!hit) continue;
+            const dist = (b.z - hit.z) * hit.nz;
+            if (dist < b.r && dist > -b.r * 3.0) {
+              const pen = b.r - dist;
+              b.x += hit.nx * pen;
+              b.y += hit.ny * pen;
+              b.z += hit.nz * pen;
+              const vn = b.vx * hit.nx + b.vy * hit.ny + b.vz * hit.nz;
+              if (vn < 0) {
+                b.vx -= vn * hit.nx;
+                b.vy -= vn * hit.ny;
+                b.vz -= vn * hit.nz;
+              }
+              groundedFlags[i] = 1;
+            }
+          }
+        }
+
+        // Static resting stiction: smoothly bring nearly-stationary balls in contact to a dead stop
+        if ((groundedFlags[i] || ballContactFlags[i]) && (mu > 0 || ballContactFlags[i])) {
+          const linSpeed = Math.hypot(b.vx, b.vy, b.vz);
+          const angSpeed = Math.hypot(b.wx, b.wy, b.wz);
+          if (linSpeed < 0.08 && angSpeed < 0.6) {
+            b.vx *= settleDamp;
+            b.vy *= settleDamp;
+            b.vz *= settleDamp;
+            b.wx *= settleDamp;
+            b.wy *= settleDamp;
+            b.wz *= settleDamp;
+            if (linSpeed < 0.012 && angSpeed < 0.08) {
+              b.vx = 0;
+              b.vy = 0;
+              b.vz = 0;
+              b.wx = 0;
+              b.wy = 0;
+              b.wz = 0;
+            }
+          }
+        }
+
+        BallPhysicsEngine.integrateQuat(b.q, b.wx, b.wy, b.wz, subDt);
       }
     }
 

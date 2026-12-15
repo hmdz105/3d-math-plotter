@@ -158,3 +158,48 @@ test('BallPhysicsEngine updates ball size and color mode live for existing and n
   physics.setColorConfig('multi');
   assert.notDeepEqual(physics.balls[0].color, physics.balls[1].color);
 });
+
+test('BallPhysicsEngine tracks true 3D rolling quaternion and builds orthonormal rotation matrix', () => {
+  const id = BallPhysicsEngine.quatToMat3([0, 0, 0, 1]);
+  assert.deepEqual(Array.from(id), [1, 0, 0, 0, 1, 0, 0, 0, 1]);
+
+  const flat = makeSurface('0');
+  const physics = new BallPhysicsEngine({ ballRadius: 0.2 });
+  physics.balls.push({
+    x: 0,
+    y: 0,
+    z: 0.2,
+    vx: 1.0,
+    vy: 0,
+    vz: 0,
+    wx: 0,
+    wy: 0,
+    wz: 0,
+    q: [0, 0, 0, 1],
+    r: 0.2,
+    color: [1, 0, 0],
+  });
+
+  // Roll in +X for 0.1s; top pole (0, 0, 1) should tilt toward +X with positive wy
+  for (let f = 0; f < 6; f++) {
+    physics.step(1 / 60, [flat]);
+  }
+  const b = physics.balls[0];
+  assert.ok(b.wy > 0, `Expected positive wy when rolling in +X, got ${b.wy}`);
+
+  const m = BallPhysicsEngine.quatToMat3(b.q);
+  // Column-major mat3 * (0, 0, 1) is the 3rd column (m[6], m[7], m[8])
+  assert.ok(m[6] > 0.1, `Expected +Z pole to rotate toward +X, got x=${m[6]}`);
+  assert.ok(Math.abs(m[7]) < 1e-4, `Expected no Y drift, got y=${m[7]}`);
+
+  // Verify orthonormality: columns are unit length and mutually orthogonal
+  for (let c = 0; c < 3; c++) {
+    const len = Math.hypot(m[c * 3], m[c * 3 + 1], m[c * 3 + 2]);
+    assert.ok(Math.abs(len - 1.0) < 1e-5, `Column ${c} should have unit length, got ${len}`);
+  }
+  const dot01 = m[0] * m[3] + m[1] * m[4] + m[2] * m[5];
+  const dot02 = m[0] * m[6] + m[1] * m[7] + m[2] * m[8];
+  const dot12 = m[3] * m[6] + m[4] * m[7] + m[5] * m[8];
+  assert.ok(Math.abs(dot01) < 1e-5 && Math.abs(dot02) < 1e-5 && Math.abs(dot12) < 1e-5);
+});
+

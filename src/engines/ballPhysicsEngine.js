@@ -239,12 +239,73 @@ export class BallPhysicsEngine {
         vx: (rng() - 0.5) * 0.35,
         vy: (rng() - 0.5) * 0.35,
         vz: -0.25 * rng(),
+        wx: 0,
+        wy: 0,
+        wz: 0,
+        q: [0, 0, 0, 1],
         r: this.ballRadius,
         color,
       });
     }
 
     return this.balls.length;
+  }
+
+  /**
+   * Integrates a unit quaternion q = [x, y, z, w] by angular velocity (wx, wy, wz) over dt.
+   */
+  static integrateQuat(q, wx, wy, wz, dt) {
+    const speed = Math.hypot(wx, wy, wz);
+    const angle = speed * dt;
+    if (angle < 1e-8) return;
+
+    const half = angle * 0.5;
+    const s = Math.sin(half) / speed;
+    const dx = wx * s;
+    const dy = wy * s;
+    const dz = wz * s;
+    const dw = Math.cos(half);
+
+    const qx = q[0], qy = q[1], qz = q[2], qw = q[3];
+    // q_next = dq * q
+    const nx = dw * qx + dx * qw + dy * qz - dz * qy;
+    const ny = dw * qy - dx * qz + dy * qw + dz * qx;
+    const nz = dw * qz + dx * qy - dy * qx + dz * qw;
+    const nw = dw * qw - dx * qx - dy * qy - dz * qz;
+
+    const invLen = 1 / (Math.hypot(nx, ny, nz, nw) || 1);
+    q[0] = nx * invLen;
+    q[1] = ny * invLen;
+    q[2] = nz * invLen;
+    q[3] = nw * invLen;
+  }
+
+  /**
+   * Converts unit quaternion q = [x, y, z, w] to a column-major 3x3 rotation matrix for WebGL.
+   */
+  static quatToMat3(q, out = new Float32Array(9)) {
+    const x = q ? q[0] : 0;
+    const y = q ? q[1] : 0;
+    const z = q ? q[2] : 0;
+    const w = q ? q[3] : 1;
+
+    const xx = x * x, yy = y * y, zz = z * z;
+    const xy = x * y, xz = x * z, yz = y * z;
+    const wx = w * x, wy = w * y, wz = w * z;
+
+    // Column 0
+    out[0] = 1 - 2 * (yy + zz);
+    out[1] = 2 * (xy + wz);
+    out[2] = 2 * (xz - wy);
+    // Column 1
+    out[3] = 2 * (xy - wz);
+    out[4] = 1 - 2 * (xx + zz);
+    out[5] = 2 * (yz + wx);
+    // Column 2
+    out[6] = 2 * (xz + wy);
+    out[7] = 2 * (yz - wx);
+    out[8] = 1 - 2 * (xx + yy);
+    return out;
   }
 
   /**
@@ -272,6 +333,9 @@ export class BallPhysicsEngine {
     for (let stepIdx = 0; stepIdx < substeps; stepIdx++) {
       for (let i = 0; i < this.balls.length; i++) {
         const b = this.balls[i];
+        if (!b.q) b.q = [0, 0, 0, 1];
+        if (b.wx === undefined) { b.wx = 0; b.wy = 0; b.wz = 0; }
+
         b.vz -= this.gravity * subDt;
         b.vx *= airFactor;
         b.vy *= airFactor;
@@ -281,6 +345,7 @@ export class BallPhysicsEngine {
         b.z += b.vz * subDt;
 
         let grounded = false;
+        let cnx = 0, cny = 0, cnz = 1;
         for (let si = 0; si < active.length; si++) {
           const hit = BallPhysicsEngine.sampleSurface(active[si], b.x, b.y);
           if (!hit) continue;
@@ -302,6 +367,9 @@ export class BallPhysicsEngine {
               b.vz += impulse * hit.nz;
             }
             grounded = true;
+            cnx = hit.nx;
+            cny = hit.ny;
+            cnz = hit.nz;
           }
         }
 
@@ -309,7 +377,23 @@ export class BallPhysicsEngine {
           b.vx *= rollFactor;
           b.vy *= rollFactor;
           b.vz *= rollFactor;
+
+          // Exact no-slip rolling angular velocity: ω = (n × v_t) / r
+          const vn = b.vx * cnx + b.vy * cny + b.vz * cnz;
+          const vtx = b.vx - vn * cnx;
+          const vty = b.vy - vn * cny;
+          const vtz = b.vz - vn * cnz;
+          const invR = 1 / Math.max(0.02, b.r);
+          b.wx = (cny * vtz - cnz * vty) * invR;
+          b.wy = (cnz * vtx - cnx * vtz) * invR;
+          b.wz = (cnx * vty - cny * vtx) * invR;
+        } else {
+          b.wx *= airFactor;
+          b.wy *= airFactor;
+          b.wz *= airFactor;
         }
+
+        BallPhysicsEngine.integrateQuat(b.q, b.wx, b.wy, b.wz, subDt);
       }
 
       // Gentle ball-to-ball collision resolution so balls spread naturally in bowls/valleys

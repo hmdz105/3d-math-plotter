@@ -187,23 +187,36 @@ this.sphereProg = this.createProgram(
 `attribute vec3 aPos;
 attribute vec3 aNormal;
 uniform mat4 uMVP;
+uniform mat3 uRot;
 uniform vec3 uCenter;
 uniform float uRadius;
 varying vec3 vPos;
 varying vec3 vNormal;
+varying vec3 vLocalPos;
 void main() {
-vec3 worldPos = uCenter + aPos * uRadius;
+vec3 worldPos = uCenter + (uRot * aPos) * uRadius;
 vPos = worldPos;
-vNormal = aNormal;
+vNormal = uRot * aNormal;
+vLocalPos = aPos;
 gl_Position = uMVP * vec4(worldPos, 1.0);
 }`,
 `precision highp float;
 varying vec3 vPos;
 varying vec3 vNormal;
+varying vec3 vLocalPos;
 uniform vec3 uColor;
 uniform vec3 uEye;
 void main() {
 vec3 N = normalize(vNormal);
+vec3 p = normalize(vLocalPos);
+float lon = atan(p.y, (abs(p.x) < 1e-5 && abs(p.y) < 1e-5) ? 1e-5 : p.x);
+float lat = asin(clamp(p.z, -1.0, 1.0));
+float cu = floor((lon / 3.14159265 + 1.0) * 4.0);
+float cv = floor((lat / 1.57079633 + 1.0) * 2.0);
+float checker = mod(cu + cv, 2.0);
+float luma = dot(uColor, vec3(0.299, 0.587, 0.114));
+vec3 altCol = luma > 0.72 ? vec3(0.10, 0.13, 0.20) : vec3(0.96, 0.97, 0.99);
+vec3 surfCol = mix(uColor, altCol, checker);
 vec3 L1 = normalize(vec3(0.55, 0.45, 0.85));
 vec3 L2 = normalize(vec3(-0.6, -0.4, 0.5));
 vec3 V = normalize(uEye - vPos);
@@ -212,7 +225,7 @@ float diff1 = max(dot(N, L1), 0.0);
 float diff2 = max(dot(N, L2), 0.0) * 0.35;
 float spec = pow(max(dot(N, H1), 0.0), 48.0) * 0.65;
 float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.22;
-vec3 col = uColor * (0.28 + 0.72 * (diff1 + diff2)) + vec3(spec) + uColor * rim;
+vec3 col = surfCol * (0.28 + 0.72 * (diff1 + diff2)) + vec3(spec) + surfCol * rim;
 gl_FragColor = vec4(col, 1.0);
 }`
 );
@@ -257,6 +270,7 @@ sphere: {
 aPos: gl.getAttribLocation(this.sphereProg, 'aPos'),
 aNormal: gl.getAttribLocation(this.sphereProg, 'aNormal'),
 uMVP: gl.getUniformLocation(this.sphereProg, 'uMVP'),
+uRot: gl.getUniformLocation(this.sphereProg, 'uRot'),
 uCenter: gl.getUniformLocation(this.sphereProg, 'uCenter'),
 uRadius: gl.getUniformLocation(this.sphereProg, 'uRadius'),
 uColor: gl.getUniformLocation(this.sphereProg, 'uColor'),
@@ -790,8 +804,11 @@ gl.vertexAttribPointer(loc.aNormal, 3, gl.FLOAT, false, 0, 0);
 
 gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sphereIdxBuf);
 
+const rotMat = this._ballRotMat || (this._ballRotMat = new Float32Array(9));
 for (let i = 0; i < balls.length; i++) {
 const b = balls[i];
+BallPhysicsEngine.quatToMat3(b.q, rotMat);
+gl.uniformMatrix3fv(loc.uRot, false, rotMat);
 gl.uniform3f(loc.uCenter, b.x, b.y, b.z);
 gl.uniform1f(loc.uRadius, b.r);
 gl.uniform3fv(loc.uColor, b.color);

@@ -33,6 +33,12 @@ if (changed.includes('colormap')) this.renderer.uploadColormap(this.store.get('c
 if (changed.includes('laplacianColormap') && this.renderer.uploadLaplacianColormap) {
 this.renderer.uploadLaplacianColormap(this.store.get('laplacianColormap'));
 }
+if (this.balls) {
+if (changed.includes('ballRadius')) this.balls.setRadius(this.store.get('ballRadius'));
+if (changed.includes('ballColorMode') || changed.includes('ballColor')) {
+this.balls.setColorConfig(this.store.get('ballColorMode'), this.store.get('ballColor'));
+}
+}
 });
 }
 
@@ -45,9 +51,10 @@ return [this.surface, this.laplacianSurface];
 return [this.surface];
 }
 
-pourBalls(count = 16) {
+pourBalls(count) {
 if (!this.balls) return 0;
-const total = this.balls.pour(this.getActiveSurfaces(), count);
+const n = Number.isFinite(count) ? count : (this.store.get('ballCount') || 16);
+const total = this.balls.pour(this.getActiveSurfaces(), n);
 this.bus.emit('balls:change', { count: total });
 return total;
 }

@@ -64,7 +64,7 @@ return;
 }
 if (key === 'b') {
 e.preventDefault();
-this.anim.pourBalls(16);
+this.anim.pourBalls();
 this.pulse(document.getElementById('pourBallsBtn'));
 }
 }

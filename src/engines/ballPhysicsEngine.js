@@ -19,11 +19,40 @@ export class BallPhysicsEngine {
     this.rollingDrag = options.rollingDrag ?? 0.35;
     this.airDrag = options.airDrag ?? 0.04;
     this.ballRadius = options.ballRadius ?? 0.15;
-    this.maxBalls = options.maxBalls ?? 80;
+    this.maxBalls = options.maxBalls ?? 200;
     this.substeps = options.substeps ?? 4;
     this.killZ = options.killZ ?? -14;
+    this.colorMode = options.colorMode ?? 'multi';
+    this.customColor = BallPhysicsEngine.hexToRgb(options.customColor ?? '#38bdf8');
     this.balls = [];
     this.colorCursor = 0;
+  }
+
+  static hexToRgb(hex) {
+    const h = String(hex || '#38bdf8').replace('#', '');
+    const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+    const num = parseInt(full, 16);
+    if (!Number.isFinite(num)) return [0.22, 0.74, 0.97];
+    return [((num >> 16) & 255) / 255, ((num >> 8) & 255) / 255, (num & 255) / 255];
+  }
+
+  setRadius(radius) {
+    const r = Math.max(0.04, Math.min(0.5, Number(radius) || 0.15));
+    this.ballRadius = r;
+    for (let i = 0; i < this.balls.length; i++) {
+      this.balls[i].r = r;
+    }
+  }
+
+  setColorConfig(mode, hex) {
+    this.colorMode = mode === 'single' ? 'single' : 'multi';
+    if (hex) this.customColor = BallPhysicsEngine.hexToRgb(hex);
+    for (let i = 0; i < this.balls.length; i++) {
+      this.balls[i].color =
+        this.colorMode === 'single'
+          ? this.customColor
+          : BallPhysicsEngine.PALETTE[i % BallPhysicsEngine.PALETTE.length];
+    }
   }
 
   get count() {
@@ -197,7 +226,10 @@ export class BallPhysicsEngine {
       const x = (rng() * 2 - 1) * halfX;
       const y = (rng() * 2 - 1) * halfY;
       const z = maxZ + 0.9 + rng() * 2.2;
-      const color = BallPhysicsEngine.PALETTE[this.colorCursor % BallPhysicsEngine.PALETTE.length];
+      const color =
+        this.colorMode === 'single'
+          ? this.customColor
+          : BallPhysicsEngine.PALETTE[this.colorCursor % BallPhysicsEngine.PALETTE.length];
       this.colorCursor++;
 
       this.balls.push({

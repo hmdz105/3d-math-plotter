@@ -266,6 +266,35 @@
  </div>
 
  <div class="card">
+ <div class="card-title"><span>Gravity Balls</span></div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>Balls per Pour</span>
+ <span class="control-value" id="ballCountValLabel">16</span>
+ </div>
+ <input type="range" id="ballCountSlider" min="4" max="80" step="4" value="16" />
+ </div>
+ <div class="control-row">
+ <div class="control-label">
+ <span>Ball Size</span>
+ <span class="control-value" id="ballRadiusValLabel">0.15</span>
+ </div>
+ <input type="range" id="ballRadiusSlider" min="0.06" max="0.35" step="0.01" value="0.15" />
+ </div>
+ <div class="control-row">
+ <div class="control-label"><span>Ball Color</span></div>
+ <div class="segmented" id="ballColorModeSeg">
+ <button type="button" data-ball-color-mode="multi" class="active">Multi-Color</button>
+ <button type="button" data-ball-color-mode="single">Custom</button>
+ </div>
+ </div>
+ <div class="control-row" id="ballCustomColorRow" style="display: none;">
+ <div class="control-label"><span>Custom Color</span></div>
+ <input type="color" id="ballColorInput" class="vec-color-input" value="#38bdf8" />
+ </div>
+ </div>
+
+ <div class="card">
  <div class="card-title"><span>Guides &amp; Theme</span></div>
  <div class="switch-row">
  <span>Show Axes &amp; Origin (0,0,0)</span>

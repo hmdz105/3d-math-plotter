@@ -130,3 +130,31 @@ test('BallPhysicsEngine.pour enforces maxBalls cap and clear() removes all balls
   physics.clear();
   assert.equal(physics.count, 0);
 });
+
+test('BallPhysicsEngine updates ball size and color mode live for existing and new balls', () => {
+  const flat = makeSurface('0');
+  const physics = new BallPhysicsEngine();
+  physics.pour([flat], 10);
+
+  physics.setRadius(0.28);
+  assert.equal(physics.ballRadius, 0.28);
+  assert.ok(physics.balls.every((b) => b.r === 0.28));
+
+  physics.setColorConfig('single', '#ff0080');
+  assert.equal(physics.colorMode, 'single');
+  for (const b of physics.balls) {
+    assert.ok(Math.abs(b.color[0] - 1.0) < 1e-3);
+    assert.ok(Math.abs(b.color[1] - 0.0) < 1e-3);
+    assert.ok(Math.abs(b.color[2] - 128 / 255) < 1e-3);
+  }
+
+  // Newly poured balls inherit updated radius and single custom color
+  physics.pour([flat], 4);
+  assert.equal(physics.count, 14);
+  assert.equal(physics.balls[13].r, 0.28);
+  assert.ok(Math.abs(physics.balls[13].color[0] - 1.0) < 1e-3);
+
+  // Switching back to multi-color restores palette variety
+  physics.setColorConfig('multi');
+  assert.notDeepEqual(physics.balls[0].color, physics.balls[1].color);
+});

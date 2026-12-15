@@ -59,7 +59,11 @@ gradNormalize: true,
 gradOnSurface: true,
 vectorRev: 0,
 panelHidden: false,
-panelPinned: true
+panelPinned: true,
+ballCount: 16,
+ballRadius: 0.15,
+ballColorMode: 'multi',
+ballColor: '#38bdf8'
 });
 
 const math = new MathEngine();

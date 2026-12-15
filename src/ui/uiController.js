@@ -696,7 +696,7 @@ if (pourBallsBtn) pourBallsBtn.classList.toggle('active', count > 0);
 
 if (pourBallsBtn) {
 pourBallsBtn.addEventListener('click', () => {
-this.anim.pourBalls(16);
+this.anim.pourBalls();
 });
 }
 if (clearBallsBtn) {
@@ -706,6 +706,44 @@ this.anim.clearBalls();
 }
 this.bus.on('balls:change', ({ count }) => syncBallsUI(count));
 syncBallsUI(0);
+
+const ballCountSlider = document.getElementById('ballCountSlider');
+const ballCountValLabel = document.getElementById('ballCountValLabel');
+const ballRadiusSlider = document.getElementById('ballRadiusSlider');
+const ballRadiusValLabel = document.getElementById('ballRadiusValLabel');
+const ballColorModeSeg = document.getElementById('ballColorModeSeg');
+const ballCustomColorRow = document.getElementById('ballCustomColorRow');
+const ballColorInput = document.getElementById('ballColorInput');
+
+if (ballCountSlider) {
+ballCountSlider.addEventListener('input', () => {
+const v = parseInt(ballCountSlider.value, 10);
+if (ballCountValLabel) ballCountValLabel.textContent = String(v);
+this.store.set({ ballCount: v });
+});
+}
+if (ballRadiusSlider) {
+ballRadiusSlider.addEventListener('input', () => {
+const v = parseFloat(ballRadiusSlider.value);
+if (ballRadiusValLabel) ballRadiusValLabel.textContent = v.toFixed(2);
+this.store.set({ ballRadius: v });
+});
+}
+if (ballColorModeSeg) {
+ballColorModeSeg.querySelectorAll('button').forEach(btn => {
+btn.addEventListener('click', () => {
+ballColorModeSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+const mode = btn.dataset.ballColorMode;
+if (ballCustomColorRow) ballCustomColorRow.style.display = mode === 'single' ? '' : 'none';
+this.store.set({ ballColorMode: mode });
+});
+});
+}
+if (ballColorInput) {
+ballColorInput.addEventListener('input', () => {
+this.store.set({ ballColor: ballColorInput.value });
+});
+}
 
 let dragMode = null;
 let lastX = 0, lastY = 0;

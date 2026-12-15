@@ -60,6 +60,12 @@ if (key === 'p') {
 e.preventDefault();
 this.ui._setProbe(!this.store.get('probeEnabled'));
 this.pulse(document.getElementById('probeToggleBtn'));
+return;
+}
+if (key === 'b') {
+e.preventDefault();
+this.anim.pourBalls(16);
+this.pulse(document.getElementById('pourBallsBtn'));
 }
 }
 }

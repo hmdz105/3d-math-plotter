@@ -4,6 +4,7 @@ import { LatexMathEngine } from './math/latexRenderer.js';
 import { Camera3D } from './render/camera3d.js';
 import { SurfaceEngine } from './engines/surfaceEngine.js';
 import { VectorEngine } from './engines/vectorEngine.js';
+import { BallPhysicsEngine } from './engines/ballPhysicsEngine.js';
 import { ProbeEngine } from './engines/probeEngine.js';
 import { WebGLRenderer3D } from './render/webglRenderer.js';
 import { ScreenshotExporter } from './utils/screenshotExporter.js';
@@ -67,6 +68,7 @@ const camera = new Camera3D();
 const surface = new SurfaceEngine(math);
 const laplacianSurface = new SurfaceEngine(math, surface.laplacian);
 const vectors = new VectorEngine(math, surface);
+const balls = new BallPhysicsEngine();
 const probe = new ProbeEngine(surface, camera, vectors, store);
 const renderer = new WebGLRenderer3D(
 document.getElementById('glCanvas'),
@@ -76,10 +78,11 @@ surface,
 camera,
 probe,
 vectors,
-laplacianSurface
+laplacianSurface,
+balls
 );
 const exporter = new ScreenshotExporter(renderer, store);
-const anim = new AnimationEngine(bus, store, surface, renderer, camera, probe, vectors, laplacianSurface);
+const anim = new AnimationEngine(bus, store, surface, renderer, camera, probe, vectors, laplacianSurface, balls);
 const ui = new UIController(bus, store, math, latex, renderer, camera, anim, probe, exporter, vectors);
 new KeyboardController(store, anim, camera, ui);
 

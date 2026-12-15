@@ -2,7 +2,7 @@
 10. ANIMATION ENGINE (RENDER LOOP, TIME STEPPING, FPS HUD)
 ========================================================================= */
 export class AnimationEngine {
-constructor(bus, store, surface, renderer, camera, probe, vectorEngine = null, laplacianSurface = null) {
+constructor(bus, store, surface, renderer, camera, probe, vectorEngine = null, laplacianSurface = null, ballPhysics = null) {
 this.bus = bus;
 this.store = store;
 this.surface = surface;
@@ -11,6 +11,7 @@ this.renderer = renderer;
 this.camera = camera;
 this.probe = probe;
 this.vectors = vectorEngine;
+this.balls = ballPhysics;
 
 this.meshDirty = true;
 this.guidesDirty = true;
@@ -33,6 +34,28 @@ if (changed.includes('laplacianColormap') && this.renderer.uploadLaplacianColorm
 this.renderer.uploadLaplacianColormap(this.store.get('laplacianColormap'));
 }
 });
+}
+
+getActiveSurfaces() {
+const st = this.store.state;
+if (st.showSurface === false) return [];
+if (st.surfaceMode === 'both' && this.laplacianSurface) {
+return [this.surface, this.laplacianSurface];
+}
+return [this.surface];
+}
+
+pourBalls(count = 16) {
+if (!this.balls) return 0;
+const total = this.balls.pour(this.getActiveSurfaces(), count);
+this.bus.emit('balls:change', { count: total });
+return total;
+}
+
+clearBalls() {
+if (!this.balls) return;
+this.balls.clear();
+this.bus.emit('balls:change', { count: 0 });
 }
 
 stepTime(dir) {
@@ -99,6 +122,14 @@ if (this.vectors && this.vectorsDirty && st.showVectors) {
 this.vectors.build(this.store.state);
 this.renderer.uploadVectors();
 this.vectorsDirty = false;
+}
+
+if (this.balls && this.balls.count > 0) {
+const prevCount = this.balls.count;
+this.balls.step(dt, this.getActiveSurfaces());
+if (this.balls.count !== prevCount) {
+this.bus.emit('balls:change', { count: this.balls.count });
+}
 }
 
 const aspect = this.renderer.width / Math.max(1, this.renderer.height);

@@ -1,12 +1,13 @@
 import { ColorPalettes } from './colorPalettes.js';
 import { Mat4 } from './camera3d.js';
 import { normalizeSurfaceStyle, getSurfaceStyleShortLabel, resolveSurfaceRenderConfig } from './surfaceStyles.js';
+import { BallPhysicsEngine } from '../engines/ballPhysicsEngine.js';
 
 /* =========================================================================
 8. WEBGL RENDERER + 2D OVERLAY (AXES, ORIGIN (0,0,0), BLINN-PHONG, PROBE)
 ========================================================================= */
 export class WebGLRenderer3D {
-constructor(glCanvas, overlayCanvas, stateStore, surfaceEngine, camera, probeEngine, vectorEngine = null, laplacianSurface = null) {
+constructor(glCanvas, overlayCanvas, stateStore, surfaceEngine, camera, probeEngine, vectorEngine = null, laplacianSurface = null, ballPhysics = null) {
 this.glCanvas = glCanvas;
 this.overlayCanvas = overlayCanvas;
 this.ctx = overlayCanvas.getContext('2d');
@@ -16,6 +17,7 @@ this.laplacianSurface = laplacianSurface;
 this.camera = camera;
 this.probe = probeEngine;
 this.vectors = vectorEngine;
+this.balls = ballPhysics;
 
 this.width = 1;
 this.height = 1;
@@ -181,6 +183,40 @@ gl_FragColor = vec4(col, uOpacity);
 }`
 );
 
+this.sphereProg = this.createProgram(
+`attribute vec3 aPos;
+attribute vec3 aNormal;
+uniform mat4 uMVP;
+uniform vec3 uCenter;
+uniform float uRadius;
+varying vec3 vPos;
+varying vec3 vNormal;
+void main() {
+vec3 worldPos = uCenter + aPos * uRadius;
+vPos = worldPos;
+vNormal = aNormal;
+gl_Position = uMVP * vec4(worldPos, 1.0);
+}`,
+`precision highp float;
+varying vec3 vPos;
+varying vec3 vNormal;
+uniform vec3 uColor;
+uniform vec3 uEye;
+void main() {
+vec3 N = normalize(vNormal);
+vec3 L1 = normalize(vec3(0.55, 0.45, 0.85));
+vec3 L2 = normalize(vec3(-0.6, -0.4, 0.5));
+vec3 V = normalize(uEye - vPos);
+vec3 H1 = normalize(L1 + V);
+float diff1 = max(dot(N, L1), 0.0);
+float diff2 = max(dot(N, L2), 0.0) * 0.35;
+float spec = pow(max(dot(N, H1), 0.0), 48.0) * 0.65;
+float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.22;
+vec3 col = uColor * (0.28 + 0.72 * (diff1 + diff2)) + vec3(spec) + uColor * rim;
+gl_FragColor = vec4(col, 1.0);
+}`
+);
+
 this.loc = {
 surf: {
 aPos: gl.getAttribLocation(this.surfaceProg, 'aPos'),
@@ -216,6 +252,15 @@ aHeight: gl.getAttribLocation(this.colorWireProg, 'aHeight'),
 uMVP: gl.getUniformLocation(this.colorWireProg, 'uMVP'),
 uColormap: gl.getUniformLocation(this.colorWireProg, 'uColormap'),
 uOpacity: gl.getUniformLocation(this.colorWireProg, 'uOpacity')
+},
+sphere: {
+aPos: gl.getAttribLocation(this.sphereProg, 'aPos'),
+aNormal: gl.getAttribLocation(this.sphereProg, 'aNormal'),
+uMVP: gl.getUniformLocation(this.sphereProg, 'uMVP'),
+uCenter: gl.getUniformLocation(this.sphereProg, 'uCenter'),
+uRadius: gl.getUniformLocation(this.sphereProg, 'uRadius'),
+uColor: gl.getUniformLocation(this.sphereProg, 'uColor'),
+uEye: gl.getUniformLocation(this.sphereProg, 'uEye')
 }
 };
 }
@@ -264,6 +309,20 @@ this.vecLinePosBuf = gl.createBuffer();
 this.vecLineColBuf = gl.createBuffer();
 this.vecTriPosBuf = gl.createBuffer();
 this.vecTriColBuf = gl.createBuffer();
+
+const sphereGeo = BallPhysicsEngine.createSphereGeometry(12, 16);
+this.spherePosBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, this.spherePosBuf);
+gl.bufferData(gl.ARRAY_BUFFER, sphereGeo.positions, gl.STATIC_DRAW);
+
+this.sphereNormBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, this.sphereNormBuf);
+gl.bufferData(gl.ARRAY_BUFFER, sphereGeo.normals, gl.STATIC_DRAW);
+
+this.sphereIdxBuf = gl.createBuffer();
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sphereIdxBuf);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, sphereGeo.indices, gl.STATIC_DRAW);
+this.sphereIdxCount = sphereGeo.indexCount;
 
 this.colormapTex = this._createColormapTexture();
 this.lapColormapTex = this._createColormapTexture();
@@ -700,11 +759,47 @@ if (st.showVectors && this.vectors) {
 this.drawVectors3D(mvp);
 }
 
+if (this.balls && this.balls.count > 0) {
+this.drawBalls3D(mvp, eye);
+}
+
 if (this.probe.enabled && this.probe.meshGeometry) {
 this.drawProbe3D(mvp);
 }
 
 this.renderOverlay(mvp);
+}
+
+drawBalls3D(mvp, eye) {
+const balls = this.balls.balls;
+if (!balls || balls.length === 0) return;
+const gl = this.gl;
+const loc = this.loc.sphere;
+
+gl.useProgram(this.sphereProg);
+gl.uniformMatrix4fv(loc.uMVP, false, mvp);
+gl.uniform3fv(loc.uEye, eye);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.spherePosBuf);
+gl.enableVertexAttribArray(loc.aPos);
+gl.vertexAttribPointer(loc.aPos, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.sphereNormBuf);
+gl.enableVertexAttribArray(loc.aNormal);
+gl.vertexAttribPointer(loc.aNormal, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sphereIdxBuf);
+
+for (let i = 0; i < balls.length; i++) {
+const b = balls[i];
+gl.uniform3f(loc.uCenter, b.x, b.y, b.z);
+gl.uniform1f(loc.uRadius, b.r);
+gl.uniform3fv(loc.uColor, b.color);
+gl.drawElements(gl.TRIANGLES, this.sphereIdxCount, gl.UNSIGNED_SHORT, 0);
+}
+
+gl.disableVertexAttribArray(loc.aPos);
+gl.disableVertexAttribArray(loc.aNormal);
 }
 
 drawRoundedRect(ctx, x, y, w, h, r) {

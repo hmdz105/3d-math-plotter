@@ -684,6 +684,29 @@ this.exporter.exportPNG();
 this.showToast('High-res PNG downloaded');
 });
 
+const pourBallsBtn = document.getElementById('pourBallsBtn');
+const clearBallsBtn = document.getElementById('clearBallsBtn');
+const clearBallsLabel = document.getElementById('clearBallsLabel');
+
+const syncBallsUI = (count) => {
+if (clearBallsBtn) clearBallsBtn.style.display = count > 0 ? 'inline-flex' : 'none';
+if (clearBallsLabel) clearBallsLabel.textContent = `Clear (${count})`;
+if (pourBallsBtn) pourBallsBtn.classList.toggle('active', count > 0);
+};
+
+if (pourBallsBtn) {
+pourBallsBtn.addEventListener('click', () => {
+this.anim.pourBalls(16);
+});
+}
+if (clearBallsBtn) {
+clearBallsBtn.addEventListener('click', () => {
+this.anim.clearBalls();
+});
+}
+this.bus.on('balls:change', ({ count }) => syncBallsUI(count));
+syncBallsUI(0);
+
 let dragMode = null;
 let lastX = 0, lastY = 0;
 const activePointers = new Map();

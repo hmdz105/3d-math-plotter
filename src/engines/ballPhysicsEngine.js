@@ -1,0 +1,333 @@
+/* =========================================================================
+7.8. BALL PHYSICS ENGINE (GRAVITY, SURFACE COLLISION & ROLLING SPHERES)
+========================================================================= */
+export class BallPhysicsEngine {
+  static PALETTE = [
+    [0.98, 0.36, 0.44], // coral red
+    [0.99, 0.76, 0.18], // warm gold
+    [0.20, 0.83, 0.98], // sky cyan
+    [0.24, 0.88, 0.56], // emerald mint
+    [0.75, 0.48, 0.99], // bright violet
+    [1.00, 0.54, 0.22], // tangerine
+    [0.96, 0.44, 0.74], // magenta rose
+    [0.94, 0.96, 0.99], // glossy pearl
+  ];
+
+  constructor(options = {}) {
+    this.gravity = options.gravity ?? 9.8;
+    this.restitution = options.restitution ?? 0.28;
+    this.rollingDrag = options.rollingDrag ?? 0.35;
+    this.airDrag = options.airDrag ?? 0.04;
+    this.ballRadius = options.ballRadius ?? 0.15;
+    this.maxBalls = options.maxBalls ?? 80;
+    this.substeps = options.substeps ?? 4;
+    this.killZ = options.killZ ?? -14;
+    this.balls = [];
+    this.colorCursor = 0;
+  }
+
+  get count() {
+    return this.balls.length;
+  }
+
+  clear() {
+    this.balls.length = 0;
+  }
+
+  /**
+   * Generates a unit UV sphere mesh for crisp 3D Blinn-Phong rendering.
+   */
+  static createSphereGeometry(latBands = 12, lonBands = 16) {
+    const vertCount = (latBands + 1) * (lonBands + 1);
+    const positions = new Float32Array(vertCount * 3);
+    const normals = new Float32Array(vertCount * 3);
+    const indices = new Uint16Array(latBands * lonBands * 6);
+
+    let vi = 0;
+    for (let lat = 0; lat <= latBands; lat++) {
+      const theta = (lat * Math.PI) / latBands;
+      const sinT = Math.sin(theta);
+      const cosT = Math.cos(theta);
+      for (let lon = 0; lon <= lonBands; lon++) {
+        const phi = (lon * 2 * Math.PI) / lonBands;
+        const nx = Math.cos(phi) * sinT;
+        const ny = Math.sin(phi) * sinT;
+        const nz = cosT;
+        positions[vi] = nx;
+        positions[vi + 1] = ny;
+        positions[vi + 2] = nz;
+        normals[vi] = nx;
+        normals[vi + 1] = ny;
+        normals[vi + 2] = nz;
+        vi += 3;
+      }
+    }
+
+    let ii = 0;
+    const cols = lonBands + 1;
+    for (let lat = 0; lat < latBands; lat++) {
+      for (let lon = 0; lon < lonBands; lon++) {
+        const a = lat * cols + lon;
+        const b = a + cols;
+        indices[ii++] = a;
+        indices[ii++] = b;
+        indices[ii++] = a + 1;
+        indices[ii++] = b;
+        indices[ii++] = b + 1;
+        indices[ii++] = a + 1;
+      }
+    }
+
+    return { positions, normals, indices, indexCount: ii };
+  }
+
+  /**
+   * O(1) bilinear interpolation of a SurfaceEngine's world Z height and upward unit normal at (wx, wy).
+   * Returns null when (wx, wy) is outside the surface footprint or over an invalid/NaN cell.
+   */
+  static sampleSurface(surface, wx, wy) {
+    if (!surface || !surface.positions || !surface.normals || !surface.validMask || surface.res < 1) {
+      return null;
+    }
+
+    const N = surface.res;
+    const cols = N + 1;
+    const halfX = 0.5 * (surface.bounds.spanX ?? (surface.bounds.xMax - surface.bounds.xMin)) * surface.worldScale;
+    const halfY = 0.5 * (surface.bounds.spanY ?? (surface.bounds.yMax - surface.bounds.yMin)) * surface.worldScale;
+    if (!(halfX > 1e-6) || !(halfY > 1e-6)) return null;
+
+    const u = ((wx + halfX) / (2 * halfX)) * N;
+    const v = ((wy + halfY) / (2 * halfY)) * N;
+    if (u < 0 || u > N || v < 0 || v > N) return null;
+
+    const i0 = Math.min(N - 1, Math.max(0, Math.floor(u)));
+    const j0 = Math.min(N - 1, Math.max(0, Math.floor(v)));
+    const fx = u - i0;
+    const fy = v - j0;
+
+    const idx00 = j0 * cols + i0;
+    const idx10 = idx00 + 1;
+    const idx01 = idx00 + cols;
+    const idx11 = idx01 + 1;
+
+    const vm = surface.validMask;
+    if (!vm[idx00] || !vm[idx10] || !vm[idx01] || !vm[idx11]) return null;
+
+    const w00 = (1 - fx) * (1 - fy);
+    const w10 = fx * (1 - fy);
+    const w01 = (1 - fx) * fy;
+    const w11 = fx * fy;
+
+    const pos = surface.positions;
+    const z =
+      pos[idx00 * 3 + 2] * w00 +
+      pos[idx10 * 3 + 2] * w10 +
+      pos[idx01 * 3 + 2] * w01 +
+      pos[idx11 * 3 + 2] * w11;
+
+    const norm = surface.normals;
+    let nx =
+      norm[idx00 * 3 + 0] * w00 +
+      norm[idx10 * 3 + 0] * w10 +
+      norm[idx01 * 3 + 0] * w01 +
+      norm[idx11 * 3 + 0] * w11;
+    let ny =
+      norm[idx00 * 3 + 1] * w00 +
+      norm[idx10 * 3 + 1] * w10 +
+      norm[idx01 * 3 + 1] * w01 +
+      norm[idx11 * 3 + 1] * w11;
+    let nz =
+      norm[idx00 * 3 + 2] * w00 +
+      norm[idx10 * 3 + 2] * w10 +
+      norm[idx01 * 3 + 2] * w01 +
+      norm[idx11 * 3 + 2] * w11;
+
+    const len = Math.hypot(nx, ny, nz);
+    if (len > 1e-6) {
+      nx /= len;
+      ny /= len;
+      nz /= len;
+    } else {
+      nx = 0;
+      ny = 0;
+      nz = 1;
+    }
+
+    if (nz < 0) {
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+    }
+
+    return { z, nx, ny, nz };
+  }
+
+  /**
+   * Spawns a batch of glossy 3D balls above the currently plotted surface(s).
+   */
+  pour(surfaces = [], count = 16, rng = Math.random) {
+    const active = surfaces.filter((s) => s && s.positions && s.res >= 1);
+    let halfX = 3.4;
+    let halfY = 3.4;
+    let maxZ = 1.5;
+
+    if (active.length > 0) {
+      const ref = active[0];
+      const spanX = ref.bounds.spanX ?? (ref.bounds.xMax - ref.bounds.xMin);
+      const spanY = ref.bounds.spanY ?? (ref.bounds.yMax - ref.bounds.yMin);
+      halfX = Math.max(0.5, 0.5 * spanX * ref.worldScale * 0.82);
+      halfY = Math.max(0.5, 0.5 * spanY * ref.worldScale * 0.82);
+
+      let foundMax = -Infinity;
+      for (const s of active) {
+        const wzMax = s.zMax * s.worldScale * (s.bounds.zScale || 1);
+        if (Number.isFinite(wzMax)) {
+          foundMax = Math.max(foundMax, Math.min(7.5, wzMax));
+        }
+      }
+      if (Number.isFinite(foundMax)) {
+        maxZ = Math.max(0.5, foundMax);
+      }
+    }
+
+    for (let i = 0; i < count; i++) {
+      if (this.balls.length >= this.maxBalls) {
+        this.balls.shift();
+      }
+      const x = (rng() * 2 - 1) * halfX;
+      const y = (rng() * 2 - 1) * halfY;
+      const z = maxZ + 0.9 + rng() * 2.2;
+      const color = BallPhysicsEngine.PALETTE[this.colorCursor % BallPhysicsEngine.PALETTE.length];
+      this.colorCursor++;
+
+      this.balls.push({
+        x,
+        y,
+        z,
+        vx: (rng() - 0.5) * 0.35,
+        vy: (rng() - 0.5) * 0.35,
+        vz: -0.25 * rng(),
+        r: this.ballRadius,
+        color,
+      });
+    }
+
+    return this.balls.length;
+  }
+
+  /**
+   * Advances ball physics by dt seconds against all active plotted surfaces.
+   */
+  step(dt, surfaces = []) {
+    if (this.balls.length === 0) return;
+
+    const clampedDt = Math.min(0.04, Math.max(0.001, dt));
+    const substeps = Math.max(1, this.substeps);
+    const subDt = clampedDt / substeps;
+    const active = surfaces.filter((s) => s && s.positions && s.res >= 1);
+
+    let dynamicKillZ = this.killZ;
+    for (const s of active) {
+      const wzMin = s.zMin * s.worldScale * (s.bounds.zScale || 1);
+      if (Number.isFinite(wzMin)) {
+        dynamicKillZ = Math.min(dynamicKillZ, Math.max(-40, wzMin - 10));
+      }
+    }
+
+    const airFactor = Math.exp(-this.airDrag * subDt);
+    const rollFactor = Math.exp(-this.rollingDrag * subDt);
+
+    for (let stepIdx = 0; stepIdx < substeps; stepIdx++) {
+      for (let i = 0; i < this.balls.length; i++) {
+        const b = this.balls[i];
+        b.vz -= this.gravity * subDt;
+        b.vx *= airFactor;
+        b.vy *= airFactor;
+
+        b.x += b.vx * subDt;
+        b.y += b.vy * subDt;
+        b.z += b.vz * subDt;
+
+        let grounded = false;
+        for (let si = 0; si < active.length; si++) {
+          const hit = BallPhysicsEngine.sampleSurface(active[si], b.x, b.y);
+          if (!hit) continue;
+
+          // Perpendicular signed distance from sphere center to the local tangent plane
+          const dist = (b.z - hit.z) * hit.nz;
+          if (dist < b.r && dist > -b.r * 3.0) {
+            const pen = b.r - dist;
+            b.x += hit.nx * pen;
+            b.y += hit.ny * pen;
+            b.z += hit.nz * pen;
+
+            const vn = b.vx * hit.nx + b.vy * hit.ny + b.vz * hit.nz;
+            if (vn < 0) {
+              const e = Math.abs(vn) > 0.85 ? this.restitution : 0;
+              const impulse = -(1 + e) * vn;
+              b.vx += impulse * hit.nx;
+              b.vy += impulse * hit.ny;
+              b.vz += impulse * hit.nz;
+            }
+            grounded = true;
+          }
+        }
+
+        if (grounded) {
+          b.vx *= rollFactor;
+          b.vy *= rollFactor;
+          b.vz *= rollFactor;
+        }
+      }
+
+      // Gentle ball-to-ball collision resolution so balls spread naturally in bowls/valleys
+      const n = this.balls.length;
+      for (let i = 0; i < n; i++) {
+        const a = this.balls[i];
+        for (let j = i + 1; j < n; j++) {
+          const b = this.balls[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dz = b.z - a.z;
+          const minDist = a.r + b.r;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > 1e-10 && d2 < minDist * minDist) {
+            const d = Math.sqrt(d2);
+            const nx = dx / d;
+            const ny = dy / d;
+            const nz = dz / d;
+            const overlap = 0.5 * (minDist - d);
+            a.x -= nx * overlap;
+            a.y -= ny * overlap;
+            a.z -= nz * overlap;
+            b.x += nx * overlap;
+            b.y += ny * overlap;
+            b.z += nz * overlap;
+
+            const rvx = b.vx - a.vx;
+            const rvy = b.vy - a.vy;
+            const rvz = b.vz - a.vz;
+            const rvn = rvx * nx + rvy * ny + rvz * nz;
+            if (rvn < 0) {
+              const imp = -0.5 * (1 + 0.45) * rvn;
+              a.vx -= imp * nx;
+              a.vy -= imp * ny;
+              a.vz -= imp * nz;
+              b.vx += imp * nx;
+              b.vy += imp * ny;
+              b.vz += imp * nz;
+            }
+          }
+        }
+      }
+    }
+
+    // Prune balls that have fallen out of view
+    for (let i = this.balls.length - 1; i >= 0; i--) {
+      const b = this.balls[i];
+      if (!Number.isFinite(b.z) || b.z < dynamicKillZ || Math.hypot(b.x, b.y) > 24) {
+        this.balls.splice(i, 1);
+      }
+    }
+  }
+}

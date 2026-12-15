@@ -62,6 +62,7 @@ panelHidden: false,
 panelPinned: true,
 ballCount: 16,
 ballRadius: 0.15,
+ballMass: 1.0,
 ballFriction: 0.45,
 ballColorMode: 'multi',
 ballColor: '#38bdf8'

@@ -20,6 +20,7 @@ export class BallPhysicsEngine {
     this.friction = Math.max(0, Math.min(2.0, options.friction ?? 0.45));
     this.airDrag = options.airDrag ?? 0.04;
     this.ballRadius = options.ballRadius ?? 0.15;
+    this.ballMass = Math.max(0.1, Math.min(20.0, options.ballMass ?? 1.0));
     this.maxBalls = options.maxBalls ?? 200;
     this.substeps = options.substeps ?? 4;
     this.killZ = options.killZ ?? -14;
@@ -42,6 +43,15 @@ export class BallPhysicsEngine {
     this.ballRadius = r;
     for (let i = 0; i < this.balls.length; i++) {
       this.balls[i].r = r;
+    }
+  }
+
+  setMass(mass) {
+    const m = Number(mass);
+    const clamped = Number.isFinite(m) ? Math.max(0.1, Math.min(20.0, m)) : 1.0;
+    this.ballMass = clamped;
+    for (let i = 0; i < this.balls.length; i++) {
+      this.balls[i].m = clamped;
     }
   }
 
@@ -250,6 +260,7 @@ export class BallPhysicsEngine {
         wz: 0,
         q: [0, 0, 0, 1],
         r: this.ballRadius,
+        m: this.ballMass,
         color,
       });
     }
@@ -333,19 +344,22 @@ export class BallPhysicsEngine {
       }
     }
 
-    const airFactor = Math.exp(-this.airDrag * subDt);
     const mu = this.friction;
-    const rollFactor = mu > 0 ? Math.exp(-this.rollingDrag * (0.08 + 1.8 * mu) * subDt) : 1;
+    const baseRollDrag = mu > 0 ? this.rollingDrag * (0.08 + 1.8 * mu) : 0;
 
     for (let stepIdx = 0; stepIdx < substeps; stepIdx++) {
       for (let i = 0; i < this.balls.length; i++) {
         const b = this.balls[i];
         if (!b.q) b.q = [0, 0, 0, 1];
         if (b.wx === undefined) { b.wx = 0; b.wy = 0; b.wz = 0; }
+        const mass = b.m > 0 ? b.m : (b.m = this.ballMass);
+        const airFactor = Math.exp(-(this.airDrag / Math.pow(mass, 0.65)) * subDt);
+        const rollFactor = baseRollDrag > 0 ? Math.exp(-(baseRollDrag / Math.pow(mass, 0.45)) * subDt) : 1;
 
         b.vz -= this.gravity * subDt;
         b.vx *= airFactor;
         b.vy *= airFactor;
+        b.vz *= airFactor;
 
         b.x += b.vx * subDt;
         b.y += b.vy * subDt;
@@ -420,7 +434,7 @@ export class BallPhysicsEngine {
               b.wz -= (cnx * jty - cny * jtx) * inv2r;
             }
 
-            // Rolling resistance scaled by surface friction coefficient
+            // Rolling resistance scaled by surface friction coefficient and inverse inertia
             b.vx *= rollFactor;
             b.vy *= rollFactor;
             b.vz *= rollFactor;
@@ -437,10 +451,11 @@ export class BallPhysicsEngine {
         BallPhysicsEngine.integrateQuat(b.q, b.wx, b.wy, b.wz, subDt);
       }
 
-      // Gentle ball-to-ball collision resolution so balls spread naturally in bowls/valleys
+      // Mass-weighted ball-to-ball collision resolution (momentum conservation)
       const n = this.balls.length;
       for (let i = 0; i < n; i++) {
         const a = this.balls[i];
+        const wa = 1 / (a.m > 0 ? a.m : this.ballMass);
         for (let j = i + 1; j < n; j++) {
           const b = this.balls[j];
           const dx = b.x - a.x;
@@ -453,26 +468,30 @@ export class BallPhysicsEngine {
             const nx = dx / d;
             const ny = dy / d;
             const nz = dz / d;
-            const overlap = 0.5 * (minDist - d);
-            a.x -= nx * overlap;
-            a.y -= ny * overlap;
-            a.z -= nz * overlap;
-            b.x += nx * overlap;
-            b.y += ny * overlap;
-            b.z += nz * overlap;
+            const wb = 1 / (b.m > 0 ? b.m : this.ballMass);
+            const totalW = wa + wb;
+            const overlap = minDist - d;
+            const sepA = overlap * (wa / totalW);
+            const sepB = overlap * (wb / totalW);
+            a.x -= nx * sepA;
+            a.y -= ny * sepA;
+            a.z -= nz * sepA;
+            b.x += nx * sepB;
+            b.y += ny * sepB;
+            b.z += nz * sepB;
 
             const rvx = b.vx - a.vx;
             const rvy = b.vy - a.vy;
             const rvz = b.vz - a.vz;
             const rvn = rvx * nx + rvy * ny + rvz * nz;
             if (rvn < 0) {
-              const imp = -0.5 * (1 + 0.45) * rvn;
-              a.vx -= imp * nx;
-              a.vy -= imp * ny;
-              a.vz -= imp * nz;
-              b.vx += imp * nx;
-              b.vy += imp * ny;
-              b.vz += imp * nz;
+              const imp = (-(1 + 0.45) * rvn) / totalW;
+              a.vx -= imp * wa * nx;
+              a.vy -= imp * wa * ny;
+              a.vz -= imp * wa * nz;
+              b.vx += imp * wb * nx;
+              b.vy += imp * wb * ny;
+              b.vz += imp * wb * nz;
             }
           }
         }

@@ -35,6 +35,7 @@ this.renderer.uploadLaplacianColormap(this.store.get('laplacianColormap'));
 }
 if (this.balls) {
 if (changed.includes('ballRadius')) this.balls.setRadius(this.store.get('ballRadius'));
+if (changed.includes('ballMass')) this.balls.setMass(this.store.get('ballMass'));
 if (changed.includes('ballFriction')) this.balls.setFriction(this.store.get('ballFriction'));
 if (changed.includes('ballColorMode') || changed.includes('ballColor')) {
 this.balls.setColorConfig(this.store.get('ballColorMode'), this.store.get('ballColor'));

@@ -245,4 +245,39 @@ test('BallPhysicsEngine surface friction controls sliding vs rolling spin and da
   assert.equal(grippy.friction, 2.0);
 });
 
+test('BallPhysicsEngine mass controls rolling momentum, drag, and unequal-mass collisions', () => {
+  const flat = makeSurface('0');
+  const light = new BallPhysicsEngine({ ballRadius: 0.2, ballMass: 0.2, friction: 0.5 });
+  const heavy = new BallPhysicsEngine({ ballRadius: 0.2, ballMass: 5.0, friction: 0.5 });
+  light.balls.push({ x: 0, y: 0, z: 0.2, vx: 2.0, vy: 0, vz: 0, r: 0.2, m: 0.2, color: [1, 0, 0] });
+  heavy.balls.push({ x: 0, y: 0, z: 0.2, vx: 2.0, vy: 0, vz: 0, r: 0.2, m: 5.0, color: [0, 0, 1] });
+
+  for (let f = 0; f < 90; f++) {
+    light.step(1 / 60, [flat]);
+    heavy.step(1 / 60, [flat]);
+  }
+  assert.ok(
+    heavy.balls[0].vx > light.balls[0].vx,
+    `Heavy ball (${heavy.balls[0].vx.toFixed(2)}) should retain more rolling speed than light ball (${light.balls[0].vx.toFixed(2)})`
+  );
+
+  // Unequal-mass head-on collision: heavy ball barely slows while light ball is knocked away fast
+  const col = new BallPhysicsEngine({ ballRadius: 0.2, friction: 0 });
+  col.balls.push({ x: -0.18, y: 0, z: 0.2, vx: 2.0, vy: 0, vz: 0, r: 0.2, m: 5.0, color: [0, 0, 1] });
+  col.balls.push({ x: 0.18, y: 0, z: 0.2, vx: 0.0, vy: 0, vz: 0, r: 0.2, m: 0.2, color: [1, 0, 0] });
+  col.step(1 / 60, [flat]);
+  assert.ok(col.balls[1].vx > 2.2, `Light ball should launch forward on impact, got vx=${col.balls[1].vx}`);
+  assert.ok(col.balls[0].vx > 1.7, `Heavy ball should retain most of its forward speed, got vx=${col.balls[0].vx}`);
+
+  // setMass updates existing balls and clamps to [0.1, 20]
+  col.setMass(3.4);
+  assert.equal(col.ballMass, 3.4);
+  assert.ok(col.balls.every((b) => b.m === 3.4));
+  col.setMass(0);
+  assert.equal(col.ballMass, 0.1);
+  col.setMass(999);
+  assert.equal(col.ballMass, 20.0);
+});
+
+
 

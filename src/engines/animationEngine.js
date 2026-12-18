@@ -29,7 +29,9 @@ const vecKeys = ['equation', 't', 'xMin', 'xMax', 'yMin', 'yMax', 'zScale', 'sho
 if (changed.some(k => meshKeys.includes(k))) this.meshDirty = true;
 if (changed.some(k => guideKeys.includes(k))) this.guidesDirty = true;
 if (changed.some(k => vecKeys.includes(k))) this.vectorsDirty = true;
-if (changed.includes('colormap')) this.renderer.uploadColormap(this.store.get('colormap'));
+if (changed.includes('colormap') || changed.includes('customPaletteRev')) {
+this.renderer.uploadColormap(this.store.get('colormap'));
+}
 if (changed.includes('laplacianColormap') && this.renderer.uploadLaplacianColormap) {
 this.renderer.uploadLaplacianColormap(this.store.get('laplacianColormap'));
 }

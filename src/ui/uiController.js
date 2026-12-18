@@ -222,9 +222,173 @@ const showGridToggle = document.getElementById('showGridToggle');
 const themeSeg = document.getElementById('themeSeg');
 const viewport = document.getElementById('viewport');
 
+const customPaletteEditor = document.getElementById('customPaletteEditor');
+const customGradientTrack = document.getElementById('customGradientTrack');
+const customStopColorInput = document.getElementById('customStopColorInput');
+const customStopPosInput = document.getElementById('customStopPosInput');
+const customAddStopBtn = document.getElementById('customAddStopBtn');
+const customRemoveStopBtn = document.getElementById('customRemoveStopBtn');
+
+let nextStopId = 1;
+let customInitialized = false;
+let customStops = ColorPalettes.getCustomStops().map(([pos, rgb]) => ({ id: nextStopId++, pos, rgb }));
+let selectedStopId = customStops[0]?.id ?? null;
+
 const updateSwatch = (name) => {
-paletteSwatch.style.background = ColorPalettes.toCssGradient(name);
+const grad = ColorPalettes.toCssGradient(name);
+paletteSwatch.style.background = grad;
+if (customGradientTrack && name === 'custom') {
+customGradientTrack.style.background = grad;
+}
 };
+
+const getSelectedStop = () => customStops.find((s) => s.id === selectedStopId) || customStops[0] || null;
+
+const syncStopInputs = () => {
+const sel = getSelectedStop();
+if (!sel) return;
+selectedStopId = sel.id;
+if (customStopColorInput) customStopColorInput.value = ColorPalettes.rgbToHex(sel.rgb);
+if (customStopPosInput) customStopPosInput.value = String(Math.round(sel.pos * 100));
+if (customRemoveStopBtn) customRemoveStopBtn.disabled = customStops.length <= 2;
+};
+
+const commitCustomStops = () => {
+ColorPalettes.setCustomStops(customStops.map((s) => [s.pos, s.rgb]));
+updateSwatch('custom');
+this.store.set({ customPaletteRev: (this.store.get('customPaletteRev') || 0) + 1 });
+};
+
+const renderCustomHandles = () => {
+if (!customGradientTrack) return;
+customGradientTrack.innerHTML = '';
+for (const stop of customStops) {
+const btn = document.createElement('button');
+btn.type = 'button';
+btn.className = `cp-handle${stop.id === selectedStopId ? ' selected' : ''}`;
+btn.style.left = `${(stop.pos * 100).toFixed(2)}%`;
+btn.style.backgroundColor = ColorPalettes.rgbToHex(stop.rgb);
+btn.title = `${Math.round(stop.pos * 100)}% (${ColorPalettes.rgbToHex(stop.rgb)})`;
+
+btn.addEventListener('pointerdown', (e) => {
+e.stopPropagation();
+selectedStopId = stop.id;
+syncStopInputs();
+customGradientTrack.querySelectorAll('.cp-handle').forEach((el) => el.classList.remove('selected'));
+btn.classList.add('selected', 'dragging');
+btn.setPointerCapture(e.pointerId);
+
+const onMove = (ev) => {
+const rect = customGradientTrack.getBoundingClientRect();
+if (rect.width <= 0) return;
+stop.pos = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+btn.style.left = `${(stop.pos * 100).toFixed(2)}%`;
+btn.title = `${Math.round(stop.pos * 100)}% (${ColorPalettes.rgbToHex(stop.rgb)})`;
+if (customStopPosInput) customStopPosInput.value = String(Math.round(stop.pos * 100));
+commitCustomStops();
+};
+const onUp = (ev) => {
+btn.classList.remove('dragging');
+if (btn.hasPointerCapture(ev.pointerId)) btn.releasePointerCapture(ev.pointerId);
+btn.removeEventListener('pointermove', onMove);
+btn.removeEventListener('pointerup', onUp);
+btn.removeEventListener('pointercancel', onUp);
+};
+btn.addEventListener('pointermove', onMove);
+btn.addEventListener('pointerup', onUp);
+btn.addEventListener('pointercancel', onUp);
+});
+
+btn.addEventListener('dblclick', (e) => {
+e.stopPropagation();
+selectedStopId = stop.id;
+syncStopInputs();
+if (customStopColorInput) customStopColorInput.click();
+});
+
+customGradientTrack.appendChild(btn);
+}
+syncStopInputs();
+};
+
+const syncCustomEditorVisibility = (name) => {
+const isCustom = name === 'custom';
+if (customPaletteEditor) customPaletteEditor.style.display = isCustom ? 'flex' : 'none';
+if (paletteSwatch) paletteSwatch.style.display = isCustom ? 'none' : 'block';
+if (isCustom) {
+updateSwatch('custom');
+renderCustomHandles();
+}
+};
+
+if (customGradientTrack) {
+customGradientTrack.addEventListener('click', (e) => {
+if (e.target !== customGradientTrack) return;
+const rect = customGradientTrack.getBoundingClientRect();
+if (rect.width <= 0) return;
+const u = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+const rgb = ColorPalettes.sampleColor('custom', u);
+const newStop = { id: nextStopId++, pos: u, rgb };
+customStops.push(newStop);
+selectedStopId = newStop.id;
+commitCustomStops();
+renderCustomHandles();
+});
+}
+
+if (customStopColorInput) {
+customStopColorInput.addEventListener('input', () => {
+const sel = getSelectedStop();
+if (!sel) return;
+sel.rgb = ColorPalettes.hexToRgb(customStopColorInput.value);
+commitCustomStops();
+renderCustomHandles();
+});
+}
+
+if (customStopPosInput) {
+customStopPosInput.addEventListener('input', () => {
+const sel = getSelectedStop();
+if (!sel) return;
+const pct = parseFloat(customStopPosInput.value);
+if (!Number.isFinite(pct)) return;
+sel.pos = Math.max(0, Math.min(1, pct / 100));
+commitCustomStops();
+renderCustomHandles();
+});
+}
+
+if (customAddStopBtn) {
+customAddStopBtn.addEventListener('click', () => {
+const sorted = [...customStops].sort((a, b) => a.pos - b.pos);
+let bestU = 0.5;
+let maxGap = -1;
+for (let i = 0; i < sorted.length - 1; i++) {
+const gap = sorted[i + 1].pos - sorted[i].pos;
+if (gap > maxGap) {
+maxGap = gap;
+bestU = (sorted[i].pos + sorted[i + 1].pos) * 0.5;
+}
+}
+const newStop = { id: nextStopId++, pos: bestU, rgb: ColorPalettes.sampleColor('custom', bestU) };
+customStops.push(newStop);
+selectedStopId = newStop.id;
+commitCustomStops();
+renderCustomHandles();
+});
+}
+
+if (customRemoveStopBtn) {
+customRemoveStopBtn.addEventListener('click', () => {
+if (customStops.length <= 2) return;
+const idx = customStops.findIndex((s) => s.id === selectedStopId);
+if (idx === -1) return;
+customStops.splice(idx, 1);
+selectedStopId = customStops[Math.max(0, idx - 1)].id;
+commitCustomStops();
+renderCustomHandles();
+});
+}
 
 const initRenderStyle = this.store.get('renderStyle') || 'surface-wire';
 renderStyleSelect.value = initRenderStyle;
@@ -233,10 +397,21 @@ renderStyleSelect.addEventListener('change', () => this.store.set({ renderStyle:
 const initColormap = this.store.get('colormap') || 'viridis';
 colormapSelect.value = initColormap;
 colormapSelect.addEventListener('change', () => {
-updateSwatch(colormapSelect.value);
-this.store.set({ colormap: colormapSelect.value });
+const prev = this.store.get('colormap') || 'viridis';
+const next = colormapSelect.value;
+if (next === 'custom' && !customInitialized && prev !== 'custom' && ColorPalettes.MAPS[prev]) {
+customStops = ColorPalettes.MAPS[prev].map(([pos, rgb]) => ({ id: nextStopId++, pos, rgb: [...rgb] }));
+selectedStopId = customStops[0]?.id ?? null;
+ColorPalettes.setCustomStops(customStops.map((s) => [s.pos, s.rgb]));
+customInitialized = true;
+}
+if (next === 'custom') customInitialized = true;
+updateSwatch(next);
+syncCustomEditorVisibility(next);
+this.store.set({ colormap: next });
 });
 updateSwatch(initColormap);
+syncCustomEditorVisibility(initColormap);
 
 resSlider.addEventListener('input', () => {
 const v = parseInt(resSlider.value, 10);

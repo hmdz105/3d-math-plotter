@@ -3,7 +3,7 @@
 <head>
  <meta charset="UTF-8" />
  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
- <title>3D Math Plotter (ver. 2.7) — By @hmdz (aka Hamed.Z)</title>
+ <title>3D Math Plotter (ver. 2.8) — By @hmdz (aka Hamed.Z)</title>
   <link rel="stylesheet" href="./styles/main.css" />
 </head>
 <body>
@@ -16,7 +16,7 @@
  <div class="brand">
  <div class="brand-icon">3D</div>
  <div>
- <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.7)</span></div>
+ <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.8)</span></div>
  <div class="brand-sub">By @hmdz (aka Hamed.Z)</div>
  </div>
  </div>
@@ -210,8 +210,24 @@
  <option value="inferno">Inferno</option>
  <option value="ocean">Oceanic</option>
  <option value="rainbow">Spectral Rainbow</option>
+ <option value="custom">Custom</option>
  </select>
  <div id="paletteSwatch" class="palette-swatch"></div>
+ <div id="customPaletteEditor" class="custom-palette-editor" style="display: none;">
+ <div class="cp-track-wrap">
+ <div id="customGradientTrack" class="cp-track" title="Click anywhere on the bar to add a color point"></div>
+ </div>
+ <div class="cp-controls">
+ <input type="color" id="customStopColorInput" class="cp-color-input" title="Edit selected point color" />
+ <div class="cp-pos-wrap">
+ <input type="number" id="customStopPosInput" class="cp-pos-input" min="0" max="100" step="1" title="Position (%)" />
+ <span class="cp-pos-unit">%</span>
+ </div>
+ <button type="button" id="customAddStopBtn" class="cp-btn" title="Add color point">+ Add</button>
+ <button type="button" id="customRemoveStopBtn" class="cp-btn danger" title="Remove selected color point">Remove</button>
+ </div>
+ <div class="cp-hint">Click bar to add · Drag points to slide · Double-click to edit</div>
+ </div>
  </div>
  <div class="control-row">
  <div class="control-label">

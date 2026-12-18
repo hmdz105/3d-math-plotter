@@ -15,6 +15,30 @@ test('ColorPalettes builds valid RGBA lookup textures and CSS gradients', () => 
   }
 });
 
+test('ColorPalettes custom mode supports unsorted stops, edge clamping, and hex conversion', () => {
+  const prev = ColorPalettes.getCustomStops();
+  try {
+    ColorPalettes.setCustomStops([
+      [0.8, ColorPalettes.hexToRgb('#0000ff')],
+      [0.2, ColorPalettes.hexToRgb('#ff0000')],
+      [0.5, [0, 255, 0]],
+    ]);
+    assert.deepEqual(ColorPalettes.sampleColor('custom', 0.0), [255, 0, 0]);
+    assert.deepEqual(ColorPalettes.sampleColor('custom', 0.5), [0, 255, 0]);
+    assert.deepEqual(ColorPalettes.sampleColor('custom', 1.0), [0, 0, 255]);
+    assert.equal(ColorPalettes.rgbToHex([255, 0, 16]), '#ff0010');
+
+    const bytes = ColorPalettes.buildTextureBytes('custom', 11);
+    assert.equal(bytes[0], 255);
+    assert.equal(bytes[1], 0);
+    assert.equal(bytes[2], 0);
+    assert.equal(bytes[10 * 4 + 2], 255);
+    assert.ok(ColorPalettes.toCssGradient('custom').includes('20.0%'));
+  } finally {
+    ColorPalettes.setCustomStops(prev);
+  }
+});
+
 test('Mat4 perspective, lookAt, multiply, and projectPoint produce valid projections', () => {
   const proj = Mat4.perspective(Math.PI / 4, 16 / 9, 0.1, 100);
   const view = Mat4.lookAt([0, 0, 5], [0, 0, 0], [0, 1, 0]);

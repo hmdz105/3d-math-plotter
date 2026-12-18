@@ -568,6 +568,143 @@ border: 1px solid rgba(255, 255, 255, 0.14);
 margin-top: 2px;
 }
 
+.custom-palette-editor {
+display: flex;
+flex-direction: column;
+gap: 8px;
+margin-top: 6px;
+padding: 8px;
+border-radius: 10px;
+background: rgba(15, 23, 42, 0.55);
+border: 1px solid var(--border);
+}
+
+.cp-track-wrap {
+padding: 7px 6px;
+}
+
+.cp-track {
+position: relative;
+width: 100%;
+height: 18px;
+border-radius: 999px;
+border: 1px solid rgba(255, 255, 255, 0.24);
+cursor: crosshair;
+user-select: none;
+touch-action: none;
+}
+
+.cp-handle {
+position: absolute;
+top: 50%;
+width: 16px;
+height: 16px;
+border-radius: 50%;
+border: 2px solid #fff;
+box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+transform: translate(-50%, -50%);
+cursor: grab;
+padding: 0;
+touch-action: none;
+transition: box-shadow 0.12s ease, transform 0.12s ease;
+}
+
+.cp-handle:hover {
+transform: translate(-50%, -50%) scale(1.14);
+}
+
+.cp-handle.selected {
+box-shadow: 0 0 0 2.5px #38bdf8, 0 2px 8px rgba(0, 0, 0, 0.75);
+z-index: 3;
+}
+
+.cp-handle.dragging {
+cursor: grabbing;
+transform: translate(-50%, -50%) scale(1.2);
+z-index: 4;
+}
+
+.cp-controls {
+display: flex;
+align-items: center;
+gap: 6px;
+}
+
+.cp-color-input {
+width: 30px;
+height: 26px;
+padding: 1px;
+border-radius: 6px;
+border: 1px solid var(--border);
+background: transparent;
+cursor: pointer;
+flex-shrink: 0;
+}
+
+.cp-pos-wrap {
+display: inline-flex;
+align-items: center;
+gap: 2px;
+background: rgba(11, 15, 26, 0.7);
+border: 1px solid var(--border);
+border-radius: 6px;
+padding: 0 5px;
+height: 26px;
+}
+
+.cp-pos-input {
+width: 40px;
+border: none;
+background: transparent;
+color: var(--text-primary);
+font-family: var(--font-mono);
+font-size: 11.5px;
+text-align: right;
+outline: none;
+}
+
+.cp-pos-unit {
+font-size: 10.5px;
+color: var(--text-secondary);
+}
+
+.cp-btn {
+appearance: none;
+height: 26px;
+padding: 0 8px;
+border-radius: 6px;
+border: 1px solid var(--border);
+background: rgba(30, 41, 59, 0.8);
+color: var(--text-primary);
+font-family: inherit;
+font-size: 11px;
+font-weight: 600;
+cursor: pointer;
+transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.cp-btn:hover:not(:disabled) {
+background: rgba(51, 65, 85, 0.9);
+border-color: rgba(129, 140, 248, 0.55);
+}
+
+.cp-btn.danger:hover:not(:disabled) {
+background: rgba(239, 68, 68, 0.2);
+border-color: rgba(248, 113, 113, 0.6);
+color: #fecaca;
+}
+
+.cp-btn:disabled {
+opacity: 0.4;
+cursor: not-allowed;
+}
+
+.cp-hint {
+font-size: 10.5px;
+color: var(--text-secondary);
+line-height: 1.3;
+}
+
 .num-grid {
 display: grid;
 grid-template-columns: repeat(2, minmax(0, 1fr));

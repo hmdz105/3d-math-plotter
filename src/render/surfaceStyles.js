@@ -18,7 +18,7 @@ export function getSurfaceStyleShortLabel(style) {
 export function resolveSurfaceRenderConfig(state = {}) {
   const mode = state.surfaceMode || 'scalar';
   const fStyle = normalizeSurfaceStyle(state.renderStyle, 'surface-wire');
-  const fOpacity = Number.isFinite(state.opacity) ? state.opacity : 0.95;
+  const fOpacity = Number.isFinite(state.opacity) ? state.opacity : 1.0;
   const fColormap = state.colormap || 'viridis';
 
   const lapStyle = normalizeSurfaceStyle(state.laplacianRenderStyle, 'mesh');

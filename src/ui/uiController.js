@@ -244,7 +244,7 @@ resValLabel.textContent = `${v} × ${v}`;
 this.store.set({ resolution: v });
 });
 
-const initOpacity = Number.isFinite(this.store.get('opacity')) ? this.store.get('opacity') : 0.95;
+const initOpacity = Number.isFinite(this.store.get('opacity')) ? this.store.get('opacity') : 1.0;
 opacitySlider.value = initOpacity;
 opacityValLabel.textContent = `${Math.round(initOpacity * 100)}%`;
 opacitySlider.addEventListener('input', () => {

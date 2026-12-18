@@ -98,16 +98,32 @@ vec3 baseCol = texture2D(uColormap, vec2(clamp(vHeight, 0.0, 1.0), 0.5)).rgb;
 vec3 N = normalize(vNormal);
 if (!gl_FrontFacing) N = -N;
 vec3 L1 = normalize(vec3(0.55, 0.45, 0.85));
-vec3 L2 = normalize(vec3(-0.6, -0.4, 0.5));
+vec3 L2 = normalize(vec3(-0.60, -0.45, 0.72));
+vec3 L3 = normalize(vec3(0.55, -0.45, -0.85));
+vec3 L4 = normalize(vec3(-0.60, 0.45, -0.72));
 vec3 V = normalize(uEye - vPos);
 vec3 H1 = normalize(L1 + V);
+vec3 H2 = normalize(L2 + V);
+vec3 H3 = normalize(L3 + V);
+vec3 H4 = normalize(L4 + V);
 
-float diff1 = max(dot(N, L1), 0.0);
-float diff2 = max(dot(N, L2), 0.0) * 0.35;
-float spec = pow(max(dot(N, H1), 0.0), 36.0) * 0.42 * uLightStrength;
-float shade = mix(1.0, 0.34 + 0.66 * (diff1 + diff2), uLightStrength);
+float diff = min(
+  max(dot(N, L1), 0.0) * 0.78 +
+  max(dot(N, L2), 0.0) * 0.42 +
+  max(dot(N, L3), 0.0) * 0.78 +
+  max(dot(N, L4), 0.0) * 0.42,
+  1.15
+);
+float spec = min(
+  pow(max(dot(N, H1), 0.0), 36.0) * 0.38 +
+  pow(max(dot(N, H2), 0.0), 36.0) * 0.24 +
+  pow(max(dot(N, H3), 0.0), 36.0) * 0.38 +
+  pow(max(dot(N, H4), 0.0), 36.0) * 0.24,
+  0.85
+) * uLightStrength;
+float shade = mix(1.0, 0.28 + 0.72 * diff, uLightStrength);
 
-vec3 col = baseCol * shade + vec3(spec);
+vec3 col = clamp(baseCol * shade + vec3(spec), 0.0, 1.0);
 gl_FragColor = vec4(col, uOpacity);
 }`
 );
@@ -218,14 +234,30 @@ float luma = dot(uColor, vec3(0.299, 0.587, 0.114));
 vec3 altCol = luma > 0.72 ? vec3(0.10, 0.13, 0.20) : vec3(0.96, 0.97, 0.99);
 vec3 surfCol = mix(uColor, altCol, checker);
 vec3 L1 = normalize(vec3(0.55, 0.45, 0.85));
-vec3 L2 = normalize(vec3(-0.6, -0.4, 0.5));
+vec3 L2 = normalize(vec3(-0.60, -0.45, 0.72));
+vec3 L3 = normalize(vec3(0.55, -0.45, -0.85));
+vec3 L4 = normalize(vec3(-0.60, 0.45, -0.72));
 vec3 V = normalize(uEye - vPos);
 vec3 H1 = normalize(L1 + V);
-float diff1 = max(dot(N, L1), 0.0);
-float diff2 = max(dot(N, L2), 0.0) * 0.35;
-float spec = pow(max(dot(N, H1), 0.0), 48.0) * 0.65;
-float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.22;
-vec3 col = surfCol * (0.28 + 0.72 * (diff1 + diff2)) + vec3(spec) + surfCol * rim;
+vec3 H2 = normalize(L2 + V);
+vec3 H3 = normalize(L3 + V);
+vec3 H4 = normalize(L4 + V);
+float diff = min(
+  max(dot(N, L1), 0.0) * 0.75 +
+  max(dot(N, L2), 0.0) * 0.35 +
+  max(dot(N, L3), 0.0) * 0.45 +
+  max(dot(N, L4), 0.0) * 0.25,
+  1.15
+);
+float spec = min(
+  pow(max(dot(N, H1), 0.0), 48.0) * 0.55 +
+  pow(max(dot(N, H2), 0.0), 48.0) * 0.30 +
+  pow(max(dot(N, H3), 0.0), 48.0) * 0.35 +
+  pow(max(dot(N, H4), 0.0), 48.0) * 0.20,
+  0.90
+);
+float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.20;
+vec3 col = clamp(surfCol * (0.26 + 0.74 * diff) + vec3(spec) + surfCol * rim, 0.0, 1.0);
 gl_FragColor = vec4(col, 1.0);
 }`
 );

@@ -19,7 +19,7 @@ export class BallPhysicsEngine {
     this.rollingDrag = options.rollingDrag ?? 0.35;
     this.friction = Math.max(0, Math.min(2.0, options.friction ?? 0.45));
     this.airDrag = options.airDrag ?? 0.04;
-    this.ballRadius = options.ballRadius ?? 0.15;
+    this.ballRadius = options.ballRadius ?? 0.11;
     this.ballMass = Math.max(0.1, Math.min(20.0, options.ballMass ?? 1.0));
     this.maxBalls = options.maxBalls ?? Infinity;
     this.substeps = options.substeps ?? 4;

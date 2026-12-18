@@ -286,6 +286,10 @@ posBuf: gl.createBuffer(),
 normBuf: gl.createBuffer(),
 heightBuf: gl.createBuffer(),
 triIdxBuf: gl.createBuffer(),
+sortedTriIdxBuf: gl.createBuffer(),
+sortedQuadrant: -1,
+meshRevision: 0,
+sortedRevision: -1,
 wireIdxBuf: gl.createBuffer(),
 coarseWireIdxBuf: gl.createBuffer()
 };
@@ -372,6 +376,8 @@ gl.bufferData(gl.ARRAY_BUFFER, s.heights, gl.DYNAMIC_DRAW);
 
 gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.triIdxBuf);
 gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, s.triIndices.subarray(0, s.triCount), gl.DYNAMIC_DRAW);
+bufs.meshRevision = (bufs.meshRevision || 0) + 1;
+bufs.sortedQuadrant = -1;
 
 gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.wireIdxBuf);
 gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, s.wireIndices.subarray(0, s.wireCount), gl.DYNAMIC_DRAW);
@@ -567,7 +573,21 @@ gl.bindBuffer(gl.ARRAY_BUFFER, bufs.heightBuf);
 gl.enableVertexAttribArray(this.loc.surf.aHeight);
 gl.vertexAttribPointer(this.loc.surf.aHeight, 1, gl.FLOAT, false, 0, 0);
 
-gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.triIdxBuf);
+let triBuf = bufs.triIdxBuf;
+if (disableDepthWrite && typeof mesh.getSortQuadrant === 'function') {
+const q = mesh.getSortQuadrant(eye[0], eye[1]);
+if (q !== 0) {
+if (bufs.sortedQuadrant !== q || bufs.sortedRevision !== bufs.meshRevision) {
+const sorted = mesh.buildSortedTriIndices(eye[0], eye[1]);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.sortedTriIdxBuf);
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, sorted, gl.DYNAMIC_DRAW);
+bufs.sortedQuadrant = q;
+bufs.sortedRevision = bufs.meshRevision;
+}
+triBuf = bufs.sortedTriIdxBuf;
+}
+}
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triBuf);
 if (style === 'surface-wire') {
 gl.enable(gl.POLYGON_OFFSET_FILL);
 gl.polygonOffset(1.0, 1.0);
@@ -618,7 +638,7 @@ wireCol = style === 'wireframe'
 } else {
 wireCol = style === 'wireframe'
 ? (isLight ? [0.18, 0.28, 0.65, wireAlpha] : [0.48, 0.68, 1.0, wireAlpha])
-: (isLight ? [0.05, 0.08, 0.16, resAlpha * 0.85] : [0.05, 0.08, 0.16, resAlpha]);
+: (isLight ? [0.05, 0.08, 0.16, resAlpha * 0.85 * opacity] : [0.05, 0.08, 0.16, resAlpha * opacity]);
 }
 gl.uniform4fv(this.loc.flat.uColor, wireCol);
 
@@ -671,7 +691,7 @@ gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 gl.enable(gl.DEPTH_TEST);
 gl.depthFunc(gl.LEQUAL);
 gl.enable(gl.BLEND);
-gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
 if (this.guideVertCount > 0) {
 gl.useProgram(this.lineProg);
@@ -690,91 +710,63 @@ gl.disableVertexAttribArray(this.loc.line.aPos);
 gl.disableVertexAttribArray(this.loc.line.aColor);
 }
 
+const opaqueSurfaces = [];
+const translucentSurfaces = [];
+
 if (st.showSurface !== false) {
 const cfg = resolveSurfaceRenderConfig(st);
 const getTex = (slot) => (slot === 'laplacian' ? this.lapColormapTex : this.colormapTex);
 
+const enqueueSurface = (mesh, bufs, layerCfg) => {
+if (!mesh || !layerCfg) return;
+const entry = {
+args: [
+mesh,
+bufs,
+getTex(layerCfg.colormapSlot),
+layerCfg.opacity,
+layerCfg.style,
+mvp,
+eye,
+isLight,
+layerCfg.isSecondary
+],
+opacity: layerCfg.opacity,
+isFilled: layerCfg.style === 'surface' || layerCfg.style === 'surface-wire'
+};
+if (layerCfg.opacity < 0.99) {
+translucentSurfaces.push(entry);
+} else {
+opaqueSurfaces.push(entry);
+}
+};
+
+enqueueSurface(this.surface, this.primaryBufs, cfg.primary);
 if (cfg.secondary && this.laplacianSurface) {
-const isFilled = (s) => s === 'surface' || s === 'surface-wire';
-const pFill = isFilled(cfg.primary.style);
-const lFill = isFilled(cfg.secondary.style);
-
-const primaryArgs = [
-this.surface,
-this.primaryBufs,
-getTex(cfg.primary.colormapSlot),
-cfg.primary.opacity,
-cfg.primary.style,
-mvp,
-eye,
-isLight,
-cfg.primary.isSecondary
-];
-const lapArgs = [
-this.laplacianSurface,
-this.laplacianBufs,
-getTex(cfg.secondary.colormapSlot),
-cfg.secondary.opacity,
-cfg.secondary.style,
-mvp,
-eye,
-isLight,
-cfg.secondary.isSecondary
-];
-
-if (pFill && lFill) {
-if (cfg.secondary.opacity > cfg.primary.opacity + 0.05) {
-this._drawSurfaceMesh(...lapArgs, false);
-this._drawSurfaceMesh(...primaryArgs, cfg.primary.opacity < 0.99);
-} else {
-this._drawSurfaceMesh(...primaryArgs, false);
-this._drawSurfaceMesh(...lapArgs, cfg.secondary.opacity < 0.99);
-}
-} else if (pFill !== lFill) {
-const filledOpacity = pFill ? cfg.primary.opacity : cfg.secondary.opacity;
-if (filledOpacity < 0.85) {
-if (pFill) {
-this._drawSurfaceMesh(...lapArgs, false);
-this._drawSurfaceMesh(...primaryArgs, false);
-} else {
-this._drawSurfaceMesh(...primaryArgs, false);
-this._drawSurfaceMesh(...lapArgs, false);
-}
-} else {
-if (pFill) {
-this._drawSurfaceMesh(...primaryArgs, false);
-this._drawSurfaceMesh(...lapArgs, false);
-} else {
-this._drawSurfaceMesh(...lapArgs, false);
-this._drawSurfaceMesh(...primaryArgs, false);
-}
-}
-} else {
-this._drawSurfaceMesh(...primaryArgs, false);
-this._drawSurfaceMesh(...lapArgs, false);
-}
-} else {
-this._drawSurfaceMesh(
-this.surface,
-this.primaryBufs,
-getTex(cfg.primary.colormapSlot),
-cfg.primary.opacity,
-cfg.primary.style,
-mvp,
-eye,
-isLight,
-cfg.primary.isSecondary,
-false
-);
+enqueueSurface(this.laplacianSurface, this.laplacianBufs, cfg.secondary);
 }
 }
 
+// Pass 1: Opaque surfaces (depth write enabled)
+for (const entry of opaqueSurfaces) {
+this._drawSurfaceMesh(...entry.args, false);
+}
+
+// Pass 1b: Opaque 3D vectors and gravity balls (drawn before translucent surfaces)
 if (st.showVectors && this.vectors) {
 this.drawVectors3D(mvp);
 }
 
 if (this.balls && this.balls.count > 0) {
 this.drawBalls3D(mvp, eye);
+}
+
+// Pass 2: Translucent surfaces (depth write disabled, back-to-front sorted)
+if (translucentSurfaces.length > 1) {
+translucentSurfaces.sort((a, b) => b.opacity - a.opacity);
+}
+for (const entry of translucentSurfaces) {
+this._drawSurfaceMesh(...entry.args, true);
 }
 
 if (this.probe.enabled && this.probe.meshGeometry) {

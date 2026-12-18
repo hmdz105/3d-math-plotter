@@ -263,6 +263,55 @@ this.coarseWireIndices[cwi++] = cIdx;
 }
 }
 this.coarseWireCount = cwi;
+this._sortedTriCache = null;
+}
+
+getSortQuadrant(eyeX, eyeY) {
+return (eyeX < 0 ? 1 : 0) | (eyeY < 0 ? 2 : 0);
+}
+
+buildSortedTriIndices(eyeX, eyeY) {
+const N = this.res;
+const cols = N + 1;
+const vm = this.validMask;
+if (!vm || !this.triIndices || this.triCount === 0) {
+return this.triIndices ? this.triIndices.subarray(0, 0) : new Uint16Array(0);
+}
+const q = this.getSortQuadrant(eyeX, eyeY);
+if (q === 0) return this.triIndices.subarray(0, this.triCount);
+if (this._sortedTriCache && this._sortedTriCache[q]) {
+return this._sortedTriCache[q];
+}
+if (!this._sortedTriCache) this._sortedTriCache = [null, null, null, null];
+const IdxArray = this.triIndices.constructor;
+const out = new IdxArray(this.triCount);
+const revX = (q & 1) !== 0;
+const revY = (q & 2) !== 0;
+const jStart = revY ? N - 1 : 0;
+const jEnd = revY ? -1 : N;
+const jStep = revY ? -1 : 1;
+const iStart = revX ? N - 1 : 0;
+const iEnd = revX ? -1 : N;
+const iStep = revX ? -1 : 1;
+let ti = 0;
+for (let j = jStart; j !== jEnd; j += jStep) {
+for (let i = iStart; i !== iEnd; i += iStep) {
+const a = j * cols + i;
+const b = a + 1;
+const c = a + cols;
+const d = c + 1;
+if (vm[a] && vm[b] && vm[c] && vm[d]) {
+out[ti++] = a;
+out[ti++] = b;
+out[ti++] = d;
+out[ti++] = a;
+out[ti++] = d;
+out[ti++] = c;
+}
+}
+}
+this._sortedTriCache[q] = out;
+return out;
 }
 
 worldToMath(wx, wy, wz) {

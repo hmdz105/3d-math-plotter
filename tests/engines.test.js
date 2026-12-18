@@ -50,6 +50,45 @@ test('SurfaceEngine builds mesh buffers and round-trips coordinates', () => {
   assert.ok(Math.abs(back.z - 0.75) < 1e-6);
 });
 
+test('SurfaceEngine.buildSortedTriIndices sorts grid cells back-to-front for all camera quadrants', () => {
+  const math = new MathEngine();
+  math.compile('x^2 + y^2');
+  const surface = new SurfaceEngine(math);
+  surface.build({
+    resolution: 8,
+    xMin: -2,
+    xMax: 2,
+    yMin: -2,
+    yMax: 2,
+    zScale: 1.0,
+    t: 0,
+  }, true);
+
+  const quadrants = [
+    [3, 3],
+    [-3, 3],
+    [3, -3],
+    [-3, -3],
+  ];
+
+  for (const [eyeX, eyeY] of quadrants) {
+    const sorted = surface.buildSortedTriIndices(eyeX, eyeY);
+    assert.equal(sorted.length, surface.triCount);
+    const firstVert = sorted[0];
+    const lastVert = sorted[sorted.length - 1];
+    const firstDistSq =
+      (surface.positions[firstVert * 3] - eyeX) ** 2 +
+      (surface.positions[firstVert * 3 + 1] - eyeY) ** 2;
+    const lastDistSq =
+      (surface.positions[lastVert * 3] - eyeX) ** 2 +
+      (surface.positions[lastVert * 3 + 1] - eyeY) ** 2;
+    assert.ok(
+      firstDistSq > lastDistSq,
+      `Expected first triangle to be farther from (${eyeX}, ${eyeY}) than last triangle`
+    );
+  }
+});
+
 test('VectorEngine builds discrete vectors, 3D vector fields, and gradient fields', () => {
   const math = new MathEngine();
   math.compile('sin(x) * cos(y)');

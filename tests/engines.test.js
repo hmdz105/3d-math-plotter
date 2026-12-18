@@ -89,6 +89,41 @@ test('SurfaceEngine.buildSortedTriIndices sorts grid cells back-to-front for all
   }
 });
 
+test('SurfaceEngine locks z-to-color mapping across animation frames so only z changes affect color', () => {
+  const math = new MathEngine();
+  math.compile('sin(x) * cos(y) * cos(t)');
+  const surface = new SurfaceEngine(math);
+  const baseState = {
+    resolution: 16,
+    xMin: -3,
+    xMax: 3,
+    yMin: -3,
+    yMax: 3,
+    zScale: 1.0,
+    tMin: 0,
+    tMax: Math.PI * 2,
+    t: 0,
+  };
+
+  surface.build(baseState, true);
+  const centerIdx = 8 * 17 + 8; // (x=0, y=0) where z is always 0
+  const colorAtZeroT0 = surface.heights[centerIdx];
+  const peakIdx = 8 * 17 + 12; // (x=1.5, y=0) where z = sin(1.5)*cos(t)
+  const colorAtPeakT0 = surface.heights[peakIdx];
+  const lockedZMin = surface.zMin;
+  const lockedZMax = surface.zMax;
+
+  // At t = pi/2, cos(t) = 0 so the entire surface flattens to z = 0
+  surface.build({ ...baseState, t: Math.PI / 2 }, true);
+  assert.equal(surface.zMin, lockedZMin);
+  assert.equal(surface.zMax, lockedZMax);
+  // Constant-z point keeps the exact same color
+  assert.ok(Math.abs(surface.heights[centerIdx] - colorAtZeroT0) < 1e-6);
+  // Peak point dropped to z = 0, so its color now matches the z = 0 color (not re-stretched to 1.0)
+  assert.ok(Math.abs(surface.heights[peakIdx] - colorAtZeroT0) < 1e-5);
+  assert.ok(colorAtPeakT0 > colorAtZeroT0 + 0.2);
+});
+
 test('VectorEngine builds discrete vectors, 3D vector fields, and gradient fields', () => {
   const math = new MathEngine();
   math.compile('sin(x) * cos(y)');

@@ -138,18 +138,22 @@ this.rawColorValues[idx] = colorVal;
 if (!Number.isFinite(zMin) || !Number.isFinite(zMax)) {
 zMin = -1; zMax = 1;
 }
-this.zMin = zMin;
-this.zMax = zMax;
 
 if (mode === 'laplacian-surface' || mode === 'laplacian-color') {
 if (!Number.isFinite(lapMin) || !Number.isFinite(lapMax)) {
 lapMin = -1; lapMax = 1;
 }
-this.lapMin = lapMin;
-this.lapMax = lapMax;
-LaplacianEngine.normalizeField(this.rawColorValues, this.heights, lapMin, lapMax, lapSymmetric);
+const lapRange = this._getFixedColorRange(state, mode, lapMin, lapMax, lapSymmetric);
+this.zMin = zMin;
+this.zMax = zMax;
+this.lapMin = lapRange.min;
+this.lapMax = lapRange.max;
+LaplacianEngine.normalizeField(this.rawColorValues, this.heights, lapRange.min, lapRange.max, lapSymmetric);
 } else {
-LaplacianEngine.normalizeField(this.rawColorValues, this.heights, zMin, zMax, false);
+const zRange = this._getFixedColorRange(state, mode, zMin, zMax, false);
+this.zMin = zRange.min;
+this.zMax = zRange.max;
+LaplacianEngine.normalizeField(this.rawColorValues, this.heights, zRange.min, zRange.max, false);
 }
 
 const pos = this.positions;
@@ -312,6 +316,51 @@ out[ti++] = c;
 }
 this._sortedTriCache[q] = out;
 return out;
+}
+
+_getFixedColorRange(state, mode, curMin, curMax, lapSymmetric) {
+const { xMin, xMax, yMin, yMax } = state;
+const tMin = Number.isFinite(state.tMin) ? state.tMin : null;
+const tMax = Number.isFinite(state.tMax) ? state.tMax : null;
+const fn = this.math.compiledFn;
+const key = `${mode}|${xMin}|${xMax}|${yMin}|${yMax}|${tMin}|${tMax}|${lapSymmetric ? 1 : 0}`;
+
+if (this._colorRangeCache && this._colorRangeCache.fn === fn && this._colorRangeCache.key === key) {
+return this._colorRangeCache;
+}
+
+let min = curMin;
+let max = curMax;
+
+if (tMin !== null && tMax !== null && tMax > tMin) {
+const spanX = Math.max(1e-6, xMax - xMin);
+const spanY = Math.max(1e-6, yMax - yMin);
+const gridSamples = 12;
+const timeSamples = 12;
+const isLap = mode === 'laplacian-surface' || mode === 'laplacian-color';
+for (let ti = 0; ti <= timeSamples; ti++) {
+const ts = tMin + (ti / timeSamples) * (tMax - tMin);
+for (let j = 0; j <= gridSamples; j++) {
+const vy = yMin + (j / gridSamples) * spanY;
+for (let i = 0; i <= gridSamples; i++) {
+const vx = xMin + (i / gridSamples) * spanX;
+const v = isLap ? this.laplacian.evaluate(vx, vy, ts) : this.math.evaluate(vx, vy, ts);
+if (Number.isFinite(v) && Math.abs(v) < 1e5) {
+if (v < min) min = v;
+if (v > max) max = v;
+}
+}
+}
+}
+}
+
+if (!Number.isFinite(min) || !Number.isFinite(max)) {
+min = -1;
+max = 1;
+}
+
+this._colorRangeCache = { fn, key, min, max };
+return this._colorRangeCache;
 }
 
 worldToMath(wx, wy, wz) {

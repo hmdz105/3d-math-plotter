@@ -129,6 +129,55 @@ height: 13px;
 flex-shrink: 0;
 }
 
+.vp-tool-btn.has-tooltip {
+position: relative;
+}
+
+.vp-tool-btn.has-tooltip::before,
+.vp-tool-btn.has-tooltip::after {
+pointer-events: none;
+position: absolute;
+left: 50%;
+opacity: 0;
+transition: opacity 0.16s ease, transform 0.16s ease;
+z-index: 20;
+}
+
+.vp-tool-btn.has-tooltip::before {
+content: '';
+top: calc(100% + 4px);
+transform: translate(-50%, -4px);
+border: 6px solid transparent;
+border-bottom-color: rgba(15, 23, 42, 0.96);
+}
+
+.vp-tool-btn.has-tooltip::after {
+content: attr(data-tooltip);
+top: calc(100% + 14px);
+transform: translate(-50%, -4px);
+width: max-content;
+max-width: 260px;
+padding: 8px 11px;
+border-radius: 9px;
+background: rgba(15, 23, 42, 0.96);
+border: 1px solid rgba(129, 140, 248, 0.4);
+color: #f1f5f9;
+font-size: 11.5px;
+font-weight: 500;
+line-height: 1.4;
+text-align: left;
+white-space: normal;
+box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+}
+
+.vp-tool-btn.has-tooltip:hover::before,
+.vp-tool-btn.has-tooltip:focus-visible::before,
+.vp-tool-btn.has-tooltip:hover::after,
+.vp-tool-btn.has-tooltip:focus-visible::after {
+opacity: 1;
+transform: translate(-50%, 0);
+}
+
 /* Top-Right: Camera Presets */
 .camera-toolbar {
 position: absolute;
@@ -303,6 +352,15 @@ border-color: rgba(99, 102, 241, 0.45);
 background: rgba(14, 165, 233, 0.16);
 color: #0369a1;
 border-color: #0284c7;
+}
+.viewport.light-theme .vp-tool-btn.has-tooltip::before {
+border-bottom-color: rgba(255, 255, 255, 0.96);
+}
+.viewport.light-theme .vp-tool-btn.has-tooltip::after {
+background: rgba(255, 255, 255, 0.96);
+border-color: rgba(15, 23, 42, 0.16);
+color: #0f172a;
+box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
 }
 .viewport.light-theme .anim-btn.active-play {
 background: rgba(16, 185, 129, 0.18);

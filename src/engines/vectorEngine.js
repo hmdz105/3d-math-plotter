@@ -80,6 +80,41 @@ removeVector(id) {
 this.discreteVectors = this.discreteVectors.filter(v => v.id !== id);
 }
 
+resetToDefaults() {
+this.nextId = 1;
+this.discreteVectors = [];
+this.setFieldExprs('-y', 'x', '0.4*sin(t)');
+this.addVector('u', '2', '0', '1', '0', '0', '0', '#fb7185');
+this.addVector('v', '0', '2', '1', '0', '0', '0', '#34d399');
+this.addVector('w', '-1.5', '1.5', '2', '0', '0', '0', '#38bdf8');
+}
+
+loadSessionData(vectorsData) {
+if (!vectorsData || typeof vectorsData !== 'object') return;
+if (vectorsData.fieldExprs) {
+const { fx, fy, fz } = vectorsData.fieldExprs;
+this.setFieldExprs(fx, fy, fz);
+}
+if (Array.isArray(vectorsData.discreteVectors)) {
+this.nextId = 1;
+this.discreteVectors = [];
+for (const v of vectorsData.discreteVectors) {
+if (!v || typeof v !== 'object') continue;
+const item = this.addVector(
+v.label ?? 'v',
+v.vxExpr ?? '0',
+v.vyExpr ?? '0',
+v.vzExpr ?? '0',
+v.oxExpr ?? '0',
+v.oyExpr ?? '0',
+v.ozExpr ?? '0',
+v.color ?? '#38bdf8'
+);
+item.visible = v.visible !== false;
+}
+}
+}
+
 toggleVector(id) {
 const v = this.discreteVectors.find(item => item.id === id);
 if (v) v.visible = !v.visible;

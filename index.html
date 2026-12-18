@@ -3,7 +3,7 @@
 <head>
  <meta charset="UTF-8" />
  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
- <title>3D Math Plotter (ver. 2.8) — By @hmdz (aka Hamed.Z)</title>
+ <title>3D Math Plotter (ver. 2.9) — By @hmdz (aka Hamed.Z)</title>
   <link rel="stylesheet" href="./styles/main.css" />
 </head>
 <body>
@@ -16,7 +16,7 @@
  <div class="brand">
  <div class="brand-icon">3D</div>
  <div>
- <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.8)</span></div>
+ <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.9)</span></div>
  <div class="brand-sub">By @hmdz (aka Hamed.Z)</div>
  </div>
  </div>
@@ -555,6 +555,32 @@
  </div>
  </section>
  </div>
+ <footer class="panel-footer" aria-label="Session Settings">
+ <button type="button" id="saveSessionBtn" class="session-btn" title="Download current session settings as JSON">
+ <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+ <polyline points="7 10 12 15 17 10" />
+ <line x1="12" y1="15" x2="12" y2="3" />
+ </svg>
+ <span>Save</span>
+ </button>
+ <button type="button" id="loadSessionBtn" class="session-btn" title="Upload a saved session settings JSON file">
+ <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+ <polyline points="17 8 12 3 7 8" />
+ <line x1="12" y1="3" x2="12" y2="15" />
+ </svg>
+ <span>Load</span>
+ </button>
+ <button type="button" id="resetSessionBtn" class="session-btn danger" title="Reset all settings to defaults">
+ <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+ <polyline points="1 4 1 10 7 10" />
+ <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+ </svg>
+ <span>Reset</span>
+ </button>
+ <input type="file" id="loadSessionInput" accept=".json,application/json" style="display: none;" />
+ </footer>
  </aside>
 
  <!-- =====================================================================

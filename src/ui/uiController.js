@@ -1,6 +1,7 @@
 import { MathEngine } from '../math/mathEngine.js';
 import { ColorPalettes } from '../render/colorPalettes.js';
 import { getVisibleSurfaceControls } from '../render/surfaceStyles.js';
+import { SessionManager, createDefaultState, DEFAULT_CUSTOM_PALETTE_STOPS } from '../core/sessionManager.js';
 
 /* =========================================================================
 11. UI CONTROLLER & KEYBOARD CONTROLLER
@@ -26,6 +27,7 @@ this.bindAnimationControls();
 this.bindDisplayControls();
 this.bindVectorControls();
 this.bindPanelControls();
+this.bindSessionControls();
 this.bindViewportInteractions();
 this.bindHud();
 this.syncInitialUI();
@@ -413,6 +415,16 @@ this.store.set({ colormap: next });
 updateSwatch(initColormap);
 syncCustomEditorVisibility(initColormap);
 
+this._syncCustomPaletteUI = (stops, colormapName, initialized = true) => {
+customStops = ColorPalettes.normalizeStops(stops).map(([pos, rgb]) => ({ id: nextStopId++, pos, rgb }));
+selectedStopId = customStops[0]?.id ?? null;
+customInitialized = initialized;
+ColorPalettes.setCustomStops(customStops.map((s) => [s.pos, s.rgb]));
+colormapSelect.value = colormapName;
+updateSwatch(colormapName);
+syncCustomEditorVisibility(colormapName);
+};
+
 resSlider.addEventListener('input', () => {
 const v = parseInt(resSlider.value, 10);
 resValLabel.textContent = `${v} × ${v}`;
@@ -629,6 +641,7 @@ bumpRev();
 vecList.appendChild(row);
 }
 };
+this._renderVectorList = renderVectorList;
 
 showVectorsToggle.addEventListener('change', () => {
 this.store.set({ showVectors: showVectorsToggle.checked });
@@ -1039,6 +1052,203 @@ lapRangeEl.textContent = `[${lapMin.toFixed(2)}, ${lapMax.toFixed(2)}]`;
 }
 }
 });
+}
+
+bindSessionControls() {
+const saveBtn = document.getElementById('saveSessionBtn');
+const loadBtn = document.getElementById('loadSessionBtn');
+const loadInput = document.getElementById('loadSessionInput');
+const resetBtn = document.getElementById('resetSessionBtn');
+
+if (saveBtn) {
+saveBtn.addEventListener('click', () => {
+const payload = SessionManager.exportSession(this.store.state, this.vectors, ColorPalettes.getCustomStops());
+const json = JSON.stringify(payload, null, 2);
+const blob = new Blob([json], { type: 'application/json' });
+const url = URL.createObjectURL(blob);
+const a = document.createElement('a');
+a.href = url;
+a.download = '3d-math-plotter-session.json';
+document.body.appendChild(a);
+a.click();
+a.remove();
+URL.revokeObjectURL(url);
+this.showToast('Session settings downloaded');
+});
+}
+
+if (loadBtn && loadInput) {
+loadBtn.addEventListener('click', () => {
+loadInput.value = '';
+loadInput.click();
+});
+loadInput.addEventListener('change', async () => {
+const file = loadInput.files && loadInput.files[0];
+if (!file) return;
+try {
+const text = await file.text();
+const { statePatch, customPaletteStops, vectorsData } = SessionManager.parseSession(text, MathEngine.PRESETS[0].expr);
+this.math.compile(statePatch.equation);
+ColorPalettes.setCustomStops(customPaletteStops);
+if (this.vectors && vectorsData) {
+this.vectors.loadSessionData(vectorsData);
+}
+this.store.set({
+...statePatch,
+vectorRev: (this.store.get('vectorRev') || 0) + 1,
+customPaletteRev: (this.store.get('customPaletteRev') || 0) + 1
+});
+this.syncAllControlsFromStore(customPaletteStops, true);
+this.showToast('Session settings loaded');
+} catch (err) {
+this.showToast(`Load failed: ${err && err.message ? err.message : 'Invalid file'}`);
+}
+});
+}
+
+if (resetBtn) {
+resetBtn.addEventListener('click', () => {
+const defaults = createDefaultState(MathEngine.PRESETS[0].expr);
+const defaultStops = DEFAULT_CUSTOM_PALETTE_STOPS.map(([p, rgb]) => [p, [...rgb]]);
+this.math.compile(defaults.equation);
+ColorPalettes.setCustomStops(defaultStops);
+if (this.vectors && typeof this.vectors.resetToDefaults === 'function') {
+this.vectors.resetToDefaults();
+}
+if (this.anim && typeof this.anim.clearBalls === 'function') {
+this.anim.clearBalls();
+}
+if (this.camera && typeof this.camera.setPreset === 'function') {
+this.camera.setPreset('iso');
+}
+this.store.set({
+...defaults,
+vectorRev: (this.store.get('vectorRev') || 0) + 1,
+customPaletteRev: (this.store.get('customPaletteRev') || 0) + 1
+});
+this.syncAllControlsFromStore(defaultStops, false);
+this.showToast('Settings reset to defaults');
+});
+}
+}
+
+syncAllControlsFromStore(customStops = null, customInitialized = true) {
+const st = this.store.state;
+const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = String(val); };
+const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+const setChecked = (id, val) => { const el = document.getElementById(id); if (el) el.checked = Boolean(val); };
+const setSeg = (id, attr, val) => {
+const root = document.getElementById(id);
+if (!root) return;
+root.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset[attr] === val));
+};
+
+// 1. Equation & Domain
+const eqInput = document.getElementById('equationInput');
+if (eqInput) {
+eqInput.value = st.equation;
+const matchedPreset = MathEngine.PRESETS.find((p) => p.expr === st.equation);
+this._applyEquation(st.equation, matchedPreset ? matchedPreset.id : null);
+}
+setVal('xMinInput', st.xMin);
+setVal('xMaxInput', st.xMax);
+setVal('yMinInput', st.yMin);
+setVal('yMaxInput', st.yMax);
+
+// 2. Animate
+const tSlider = document.getElementById('tSlider');
+if (tSlider) {
+tSlider.min = String(st.tMin);
+tSlider.max = String(st.tMax);
+tSlider.value = String(st.t);
+}
+setText('tValLabel', Number(st.t).toFixed(2));
+setVal('speedSlider', st.speed);
+setText('speedValLabel', `${Number(st.speed).toFixed(1)}×`);
+setVal('tMinInput', st.tMin);
+setVal('tMaxInput', st.tMax);
+setSeg('loopModeSeg', 'loop', st.loopMode);
+const sidebarPlayBtn = document.getElementById('sidebarPlayBtn');
+if (sidebarPlayBtn) sidebarPlayBtn.textContent = st.playing ? '❚❚ Pause' : '▶ Play';
+
+// 3. Display & Custom Palette
+setVal('renderStyleSelect', st.renderStyle);
+setVal('resSlider', st.resolution);
+setText('resValLabel', `${st.resolution} × ${st.resolution}`);
+setVal('opacitySlider', st.opacity);
+setText('opacityValLabel', `${Math.round(st.opacity * 100)}%`);
+setVal('lightSlider', st.lighting);
+setText('lightValLabel', `${Math.round(st.lighting * 100)}%`);
+setVal('zScaleSlider', st.zScale);
+setText('zScaleValLabel', `${Number(st.zScale).toFixed(1)}×`);
+setChecked('showAxesToggle', st.showAxes);
+setChecked('showGridToggle', st.showGrid);
+setSeg('themeSeg', 'theme', st.theme);
+const viewport = document.getElementById('viewport');
+if (viewport) viewport.classList.toggle('light-theme', st.theme === 'light');
+const autoSpinBtn = document.getElementById('autoSpinBtn');
+if (autoSpinBtn) autoSpinBtn.classList.toggle('active', Boolean(st.autoSpin));
+
+setSeg('surfaceModeSeg', 'surfaceMode', st.surfaceMode);
+setChecked('laplacianSymmetricToggle', st.laplacianSymmetric);
+setVal('laplacianRenderStyleSelect', st.laplacianRenderStyle);
+setVal('laplacianColormapSelect', st.laplacianColormap);
+const lapSwatch = document.getElementById('laplacianPaletteSwatch');
+if (lapSwatch) lapSwatch.style.background = ColorPalettes.toCssGradient(st.laplacianColormap);
+setVal('laplacianOpacitySlider', st.laplacianOpacity);
+setText('laplacianOpacityValLabel', `${Math.round(st.laplacianOpacity * 100)}%`);
+const vis = getVisibleSurfaceControls(st.surfaceMode);
+const setDisp = (id, show) => { const el = document.getElementById(id); if (el) el.style.display = show ? '' : 'none'; };
+setDisp('laplacianSymRow', vis.showLaplacianSymmetric);
+setDisp('laplacianRenderStyleRow', vis.showLaplacianStyle);
+setDisp('laplacianColormapRow', vis.showLaplacianColormap);
+setDisp('laplacianOpacityRow', vis.showLaplacianOpacity);
+setDisp('primaryRenderStyleRow', vis.showPrimaryStyle);
+setDisp('primaryColormapRow', vis.showPrimaryColormap);
+setDisp('primaryOpacityRow', vis.showPrimaryOpacity);
+
+if (this._syncCustomPaletteUI) {
+this._syncCustomPaletteUI(customStops || ColorPalettes.getCustomStops(), st.colormap, customInitialized);
+}
+
+// Gravity balls
+setVal('ballCountSlider', st.ballCount);
+setText('ballCountValLabel', String(st.ballCount));
+setVal('ballRadiusSlider', st.ballRadius);
+setText('ballRadiusValLabel', Number(st.ballRadius).toFixed(2));
+setVal('ballMassSlider', st.ballMass);
+setText('ballMassValLabel', Number(st.ballMass).toFixed(1));
+setVal('ballFrictionSlider', st.ballFriction);
+setText('ballFrictionValLabel', Number(st.ballFriction).toFixed(2));
+setSeg('ballColorModeSeg', 'ballColorMode', st.ballColorMode);
+setVal('ballColorInput', st.ballColor);
+setDisp('ballCustomColorRow', st.ballColorMode === 'single');
+
+// 4. Vectors
+setChecked('showVectorsToggle', st.showVectors);
+setChecked('showSurfaceToggle', st.showSurface !== false);
+setSeg('vectorModeSeg', 'mode', st.vectorMode);
+setDisp('vecDiscreteCard', st.vectorMode === 'discrete');
+setDisp('vecFieldCard', st.vectorMode === 'field');
+setDisp('vecGradCard', st.vectorMode === 'gradient');
+setChecked('vecProjToggle', st.vectorShowProj);
+setVal('vfDensitySlider', st.vfDensity);
+setText('vfDensityVal', `${st.vfDensity} × ${st.vfDensity} × ${st.vfDensity} (${st.vfDensity ** 3})`);
+setVal('vfScaleSlider', st.vfScale);
+setText('vfScaleVal', `${Number(st.vfScale).toFixed(1)}×`);
+setChecked('vfNormToggle', st.vfNormalize);
+setVal('gradDensitySlider', st.gradDensity);
+setText('gradDensityVal', `${st.gradDensity} × ${st.gradDensity} (${st.gradDensity ** 2})`);
+setVal('gradScaleSlider', st.gradScale);
+setText('gradScaleVal', `${Number(st.gradScale).toFixed(2)}×`);
+setChecked('gradNormToggle', st.gradNormalize);
+setChecked('gradOnSurfaceToggle', st.gradOnSurface);
+if (this.vectors) {
+setVal('vfFxInput', this.vectors.fieldExprs.fx);
+setVal('vfFyInput', this.vectors.fieldExprs.fy);
+setVal('vfFzInput', this.vectors.fieldExprs.fz);
+if (this._renderVectorList) this._renderVectorList();
+}
 }
 
 syncInitialUI() {

@@ -1,4 +1,5 @@
 import { EventBus, StateStore } from './core/store.js';
+import { createDefaultState } from './core/sessionManager.js';
 import { MathEngine } from './math/mathEngine.js';
 import { LatexMathEngine } from './math/latexRenderer.js';
 import { Camera3D } from './render/camera3d.js';
@@ -18,55 +19,7 @@ import { KeyboardController } from './ui/keyboardController.js';
 export function bootstrapApp() {
 try {
 const bus = new EventBus();
-const store = new StateStore(bus, {
-equation: MathEngine.PRESETS[0].expr,
-t: 0,
-tMin: 0,
-tMax: 6.283,
-speed: 1.0,
-playing: true,
-loopMode: 'loop',
-renderStyle: 'surface-wire',
-colormap: 'viridis',
-resolution: 96,
-opacity: 1.0,
-lighting: 0.7,
-xMin: -5,
-xMax: 5,
-yMin: -5,
-yMax: 5,
-zScale: 1.0,
-showAxes: true,
-showGrid: true,
-theme: 'dark',
-autoSpin: false,
-probeEnabled: false,
-showSurface: true,
-surfaceMode: 'scalar',
-laplacianSymmetric: true,
-laplacianRenderStyle: 'mesh',
-laplacianOpacity: 0.80,
-laplacianColormap: 'thermal',
-showVectors: false,
-vectorMode: 'discrete',
-vectorShowProj: false,
-vfDensity: 8,
-vfScale: 0.8,
-vfNormalize: true,
-gradDensity: 14,
-gradScale: 0.85,
-gradNormalize: true,
-gradOnSurface: true,
-vectorRev: 0,
-panelHidden: false,
-panelPinned: true,
-ballCount: 16,
-ballRadius: 0.11,
-ballMass: 1.0,
-ballFriction: 0.45,
-ballColorMode: 'multi',
-ballColor: '#38bdf8'
-});
+const store = new StateStore(bus, createDefaultState(MathEngine.PRESETS[0].expr));
 
 const math = new MathEngine();
 const latex = new LatexMathEngine(math);

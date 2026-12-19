@@ -23,7 +23,7 @@ this.fpsAccum = 0;
 this.rafId = null;
 
 this.bus.on('state:change', ({ changed }) => {
-const meshKeys = ['equation', 't', 'resolution', 'xMin', 'xMax', 'yMin', 'yMax', 'zScale', 'surfaceMode', 'laplacianSymmetric'];
+const meshKeys = ['equation', 't', 'resolution', 'xMin', 'xMax', 'yMin', 'yMax', 'zScale', 'surfaceMode', 'laplacianSymmetric', 'surfaceThickness'];
 const guideKeys = ['showAxes', 'showGrid', 'theme', 'xMin', 'xMax', 'yMin', 'yMax', 'zScale'];
 const vecKeys = ['equation', 't', 'xMin', 'xMax', 'yMin', 'yMax', 'zScale', 'showVectors', 'vectorMode', 'vectorShowProj', 'vfDensity', 'vfScale', 'vfNormalize', 'gradDensity', 'gradScale', 'gradNormalize', 'gradOnSurface', 'vectorRev'];
 if (changed.some(k => meshKeys.includes(k))) this.meshDirty = true;

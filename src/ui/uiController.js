@@ -397,10 +397,56 @@ renderStyleSelect.value = initRenderStyle;
 renderStyleSelect.addEventListener('change', () => this.store.set({ renderStyle: renderStyleSelect.value }));
 
 const surfaceMaterialSelect = document.getElementById('surfaceMaterialSelect');
+const reflectivitySlider = document.getElementById('reflectivitySlider');
+const reflectivityValLabel = document.getElementById('reflectivityValLabel');
+const iorRow = document.getElementById('iorRow');
+const iorSlider = document.getElementById('iorSlider');
+const iorValLabel = document.getElementById('iorValLabel');
+const thicknessSlider = document.getElementById('thicknessSlider');
+const thicknessValLabel = document.getElementById('thicknessValLabel');
+
+const syncIorVisibility = (mat) => {
+if (iorRow) iorRow.style.display = mat === 'glass' ? '' : 'none';
+};
+
 if (surfaceMaterialSelect) {
-surfaceMaterialSelect.value = this.store.get('surfaceMaterial') || 'phong';
+const initMat = this.store.get('surfaceMaterial') || 'phong';
+surfaceMaterialSelect.value = initMat;
+syncIorVisibility(initMat);
 surfaceMaterialSelect.addEventListener('change', () => {
-this.store.set({ surfaceMaterial: surfaceMaterialSelect.value });
+const mat = surfaceMaterialSelect.value;
+syncIorVisibility(mat);
+this.store.set({ surfaceMaterial: mat });
+});
+}
+if (reflectivitySlider) {
+const initRefl = Number.isFinite(this.store.get('materialReflectivity')) ? this.store.get('materialReflectivity') : 0.6;
+reflectivitySlider.value = initRefl;
+if (reflectivityValLabel) reflectivityValLabel.textContent = `${Math.round(initRefl * 100)}%`;
+reflectivitySlider.addEventListener('input', () => {
+const v = parseFloat(reflectivitySlider.value);
+if (reflectivityValLabel) reflectivityValLabel.textContent = `${Math.round(v * 100)}%`;
+this.store.set({ materialReflectivity: v });
+});
+}
+if (iorSlider) {
+const initIor = Number.isFinite(this.store.get('materialIor')) ? this.store.get('materialIor') : 1.52;
+iorSlider.value = initIor;
+if (iorValLabel) iorValLabel.textContent = initIor.toFixed(2);
+iorSlider.addEventListener('input', () => {
+const v = parseFloat(iorSlider.value);
+if (iorValLabel) iorValLabel.textContent = v.toFixed(2);
+this.store.set({ materialIor: v });
+});
+}
+if (thicknessSlider) {
+const initThick = Number.isFinite(this.store.get('surfaceThickness')) ? this.store.get('surfaceThickness') : 0;
+thicknessSlider.value = initThick;
+if (thicknessValLabel) thicknessValLabel.textContent = `${initThick} cm`;
+thicknessSlider.addEventListener('input', () => {
+const v = parseFloat(thicknessSlider.value);
+if (thicknessValLabel) thicknessValLabel.textContent = `${v} cm`;
+this.store.set({ surfaceThickness: v });
 });
 }
 
@@ -1264,6 +1310,17 @@ if (sidebarPlayBtn) sidebarPlayBtn.textContent = st.playing ? '❚❚ Pause' : '
 // 3. Display & Custom Palette
 setVal('renderStyleSelect', st.renderStyle);
 setVal('surfaceMaterialSelect', st.surfaceMaterial || 'phong');
+const reflVal = Number.isFinite(st.materialReflectivity) ? st.materialReflectivity : 0.6;
+setVal('reflectivitySlider', reflVal);
+setText('reflectivityValLabel', `${Math.round(reflVal * 100)}%`);
+const iorVal = Number.isFinite(st.materialIor) ? st.materialIor : 1.52;
+setVal('iorSlider', iorVal);
+setText('iorValLabel', Number(iorVal).toFixed(2));
+const thickVal = Number.isFinite(st.surfaceThickness) ? st.surfaceThickness : 0;
+setVal('thicknessSlider', thickVal);
+setText('thicknessValLabel', `${thickVal} cm`);
+const iorRowEl = document.getElementById('iorRow');
+if (iorRowEl) iorRowEl.style.display = (st.surfaceMaterial || 'phong') === 'glass' ? '' : 'none';
 setVal('resSlider', st.resolution);
 setText('resValLabel', `${st.resolution} × ${st.resolution}`);
 setVal('opacitySlider', st.opacity);

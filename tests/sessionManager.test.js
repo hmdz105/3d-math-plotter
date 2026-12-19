@@ -30,6 +30,9 @@ test('SessionManager round-trips equation, animate, display (with custom palette
     loopMode: 'pingpong',
     renderStyle: 'surface',
     surfaceMaterial: 'glass',
+    materialReflectivity: 0.85,
+    materialIor: 1.76,
+    surfaceThickness: 4.5,
     colormap: 'custom',
     resolution: 128,
     opacity: 0.65,
@@ -59,6 +62,9 @@ test('SessionManager round-trips equation, animate, display (with custom palette
   assert.equal(parsed.statePatch.loopMode, 'pingpong');
   assert.equal(parsed.statePatch.colormap, 'custom');
   assert.equal(parsed.statePatch.surfaceMaterial, 'glass');
+  assert.equal(parsed.statePatch.materialReflectivity, 0.85);
+  assert.equal(parsed.statePatch.materialIor, 1.76);
+  assert.equal(parsed.statePatch.surfaceThickness, 4.5);
   assert.equal(parsed.statePatch.opacity, 0.65);
   assert.equal(parsed.statePatch.theme, 'light');
   assert.equal(parsed.statePatch.showVectors, true);

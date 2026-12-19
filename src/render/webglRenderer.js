@@ -116,6 +116,9 @@ uniform vec3 uEye;
 uniform float uOpacity;
 uniform float uLightStrength;
 uniform float uMaterial;
+uniform float uReflectivity;
+uniform float uIor;
+uniform float uThickness;
 uniform float uIsLight;
 
 vec3 sampleStudioEnv(vec3 d, float isLight) {
@@ -156,6 +159,7 @@ float diff = min(
   max(dot(N, L4), 0.0) * 0.42,
   1.15
 );
+float reflGain = clamp(uReflectivity, 0.0, 1.0);
 
 if (uMaterial < 0.5) {
   // 0: Phong (Classic)
@@ -165,12 +169,12 @@ if (uMaterial < 0.5) {
     pow(max(dot(N, H3), 0.0), 36.0) * 0.38 +
     pow(max(dot(N, H4), 0.0), 36.0) * 0.24,
     0.85
-  ) * uLightStrength;
+  ) * uLightStrength * (0.35 + 1.15 * reflGain);
   float shade = mix(1.0, 0.28 + 0.72 * diff, uLightStrength);
   vec3 col = clamp(baseCol * shade + vec3(spec), 0.0, 1.0);
   gl_FragColor = vec4(col, uOpacity);
 } else if (uMaterial < 1.5) {
-  // 1: Plastic (Glossy dielectric substrate + sharp white clearcoat + subtle Fresnel)
+  // 1: Plastic (Glossy dielectric substrate + sharp white clearcoat + Fresnel)
   float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
   float specTight = min(
     pow(max(dot(N, H1), 0.0), 110.0) * 0.72 +
@@ -178,10 +182,10 @@ if (uMaterial < 0.5) {
     pow(max(dot(N, H3), 0.0), 110.0) * 0.65 +
     pow(max(dot(N, H4), 0.0), 110.0) * 0.38,
     1.0
-  ) * uLightStrength;
+  ) * uLightStrength * (0.25 + 1.25 * reflGain);
   float shade = mix(1.0, 0.24 + 0.76 * diff, uLightStrength);
   vec3 env = sampleStudioEnv(R, uIsLight);
-  vec3 col = baseCol * shade + env * (fresnel * 0.36 * uLightStrength) + vec3(specTight);
+  vec3 col = baseCol * shade + env * (fresnel * 0.58 * reflGain * uLightStrength) + vec3(specTight);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
 } else if (uMaterial < 2.5) {
   // 2: Metal (Conductor Fresnel F0 = baseCol + colored studio reflections + brushed metallic spec)
@@ -193,26 +197,28 @@ if (uMaterial < 0.5) {
     pow(max(dot(N, H3), 0.0), 52.0) * 0.60 +
     pow(max(dot(N, H4), 0.0), 52.0) * 0.35,
     1.0
-  ) * uLightStrength;
+  ) * uLightStrength * (0.25 + 1.25 * reflGain);
   vec3 specTint = mix(baseCol, vec3(1.0), 0.35);
-  vec3 metalBase = baseCol * (0.14 + 0.24 * diff) + env * F * mix(0.45, 0.95, uLightStrength);
+  vec3 metalBase = baseCol * (0.14 + 0.24 * diff) + env * F * mix(0.18, 1.15, reflGain) * mix(0.45, 0.95, uLightStrength);
   vec3 col = metalBase + specTint * specM;
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
 } else {
-  // 3: Physically-Based Glass (Snell screen-space refraction + RGB dispersion + TIR + Beer-Lambert + caustics + Fresnel)
+  // 3: Physically-Based Glass (user IOR + Snell screen-space refraction + RGB dispersion + TIR + Beer-Lambert thickness + caustics + Fresnel)
   vec2 screenUV = gl_FragCoord.xy / max(uResolution, vec2(1.0));
   vec3 Nv = normalize((uView * vec4(N, 0.0)).xyz);
   vec3 Vv = normalize((uView * vec4(V, 0.0)).xyz);
   if (dot(Nv, Vv) < 0.0) Nv = -Nv;
 
-  // Snell's Law refraction with chromatic dispersion (R: 1.49, G: 1.52, B: 1.56)
-  vec3 rR = refract(-Vv, Nv, 1.0 / 1.49);
-  vec3 rG = refract(-Vv, Nv, 1.0 / 1.52);
-  vec3 rB = refract(-Vv, Nv, 1.0 / 1.56);
+  float ior = max(1.0, uIor);
+  float disp = (ior - 1.0) * 0.065;
+  vec3 rR = refract(-Vv, Nv, 1.0 / max(1.0, ior - disp));
+  vec3 rG = refract(-Vv, Nv, 1.0 / ior);
+  vec3 rB = refract(-Vv, Nv, 1.0 / (ior + disp));
   float tir = step(dot(rG, rG), 1e-4);
 
-  // Bend screen-space rays through the live scene behind the glass
-  float bendScale = 0.085 * (0.4 + 0.6 * uOpacity);
+  // Bend screen-space rays through the live scene behind the glass (scales with IOR & physical thickness)
+  float thickFactor = 1.0 + uThickness * 0.14;
+  float bendScale = 0.085 * clamp((ior - 1.0) / 0.52, 0.0, 2.5) * thickFactor * (0.4 + 0.6 * uOpacity);
   vec2 uvR = clamp(screenUV + (rR.xy + Vv.xy) * bendScale, vec2(0.002), vec2(0.998));
   vec2 uvG = clamp(screenUV + (rG.xy + Vv.xy) * bendScale, vec2(0.002), vec2(0.998));
   vec2 uvB = clamp(screenUV + (rB.xy + Vv.xy) * bendScale, vec2(0.002), vec2(0.998));
@@ -225,39 +231,41 @@ if (uMaterial < 0.5) {
   );
 
   // Beer-Lambert optical thickness & glass body tint absorption
-  float thickness = 1.0 / max(NdotV, 0.24);
-  vec3 absorption = exp(-(vec3(1.0) - baseCol) * (0.45 * thickness * uOpacity));
+  float thickness = (1.0 / max(NdotV, 0.24)) * (1.0 + uThickness * 0.18);
+  vec3 absorption = exp(-(vec3(1.0) - baseCol) * (0.42 * thickness * uOpacity));
   vec3 transmitted = refrScene * absorption;
 
   // Subtle internal caustic focusing along curved glass ridges
-  vec3 refrWorld = refract(-V, N, 1.0 / 1.52);
+  vec3 refrWorld = refract(-V, N, 1.0 / ior);
   float caustic = (
     pow(max(dot(refrWorld, -L1), 0.0), 10.0) * 0.22 +
     pow(max(dot(refrWorld, -L3), 0.0), 10.0) * 0.18
   ) * uLightStrength;
   transmitted += baseCol * caustic;
 
-  // True dielectric Schlick Fresnel (IOR 1.52 -> F0 = 0.043) + Total Internal Reflection
-  float fresnel = max(tir, 0.043 + 0.957 * pow(1.0 - NdotV, 5.0));
+  // Exact dielectric Schlick Fresnel from IOR + Total Internal Reflection
+  float r0 = (ior - 1.0) / (ior + 1.0);
+  float f0 = r0 * r0;
+  float fresnel = max(tir, f0 + (1.0 - f0) * pow(1.0 - NdotV, 5.0));
   vec3 reflected = sampleStudioEnv(R, uIsLight);
 
-  // Dual-layer glass specular: razor-sharp outer air->glass glint + softer internal glass->air sheen
+  // Dual-layer glass specular scaled by reflectivity
   float specOuter = min(
     pow(max(dot(N, H1), 0.0), 220.0) * 1.05 +
     pow(max(dot(N, H2), 0.0), 220.0) * 0.60 +
     pow(max(dot(N, H3), 0.0), 220.0) * 0.95 +
     pow(max(dot(N, H4), 0.0), 220.0) * 0.55,
     1.35
-  ) * uLightStrength;
+  ) * uLightStrength * (0.2 + 1.3 * reflGain);
   float specInner = min(
     pow(max(dot(N, H1), 0.0), 42.0) * 0.20 +
     pow(max(dot(N, H3), 0.0), 42.0) * 0.16,
     0.34
-  ) * uLightStrength;
+  ) * uLightStrength * (0.2 + 1.2 * reflGain);
 
-  // Grazing edge tint highlights 3D glass silhouette thickness
   vec3 edgeRim = baseCol * (pow(1.0 - NdotV, 3.0) * 0.28);
-  vec3 glassCol = mix(transmitted, reflected, clamp(fresnel * (0.65 + 0.35 * uOpacity), 0.0, 1.0)) + edgeRim + vec3(specOuter + specInner);
+  float reflMix = clamp(fresnel * (0.25 + 1.15 * reflGain) * (0.65 + 0.35 * uOpacity), 0.0, 1.0);
+  vec3 glassCol = mix(transmitted, reflected, reflMix) + edgeRim + vec3(specOuter + specInner);
   vec3 finalCol = mix(rawScene, glassCol, clamp(0.25 + 0.75 * uOpacity, 0.0, 1.0));
   gl_FragColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
 }
@@ -423,6 +431,9 @@ uEye: gl.getUniformLocation(this.surfaceProg, 'uEye'),
 uOpacity: gl.getUniformLocation(this.surfaceProg, 'uOpacity'),
 uLightStrength: gl.getUniformLocation(this.surfaceProg, 'uLightStrength'),
 uMaterial: gl.getUniformLocation(this.surfaceProg, 'uMaterial'),
+uReflectivity: gl.getUniformLocation(this.surfaceProg, 'uReflectivity'),
+uIor: gl.getUniformLocation(this.surfaceProg, 'uIor'),
+uThickness: gl.getUniformLocation(this.surfaceProg, 'uThickness'),
 uIsLight: gl.getUniformLocation(this.surfaceProg, 'uIsLight')
 },
 pt: {
@@ -769,6 +780,15 @@ gl.uniform1f(this.loc.surf.uOpacity, opacity);
 gl.uniform1f(this.loc.surf.uLightStrength, st.lighting);
 if (this.loc.surf.uMaterial) {
 gl.uniform1f(this.loc.surf.uMaterial, getSurfaceMaterialCode(st.surfaceMaterial));
+}
+if (this.loc.surf.uReflectivity) {
+gl.uniform1f(this.loc.surf.uReflectivity, Number.isFinite(st.materialReflectivity) ? st.materialReflectivity : 0.6);
+}
+if (this.loc.surf.uIor) {
+gl.uniform1f(this.loc.surf.uIor, Number.isFinite(st.materialIor) ? st.materialIor : 1.52);
+}
+if (this.loc.surf.uThickness) {
+gl.uniform1f(this.loc.surf.uThickness, Number.isFinite(st.surfaceThickness) ? st.surfaceThickness : 0);
 }
 if (this.loc.surf.uIsLight) {
 gl.uniform1f(this.loc.surf.uIsLight, isLight ? 1.0 : 0.0);

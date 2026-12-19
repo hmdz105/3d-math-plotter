@@ -124,6 +124,27 @@ test('SurfaceEngine locks z-to-color mapping across animation frames so only z c
   assert.ok(colorAtPeakT0 > colorAtZeroT0 + 0.2);
 });
 
+test('SurfaceEngine extrudes a 3D slab with bottom face and side walls when surfaceThickness > 0', () => {
+  const math = new MathEngine();
+  math.compile('0.5 * sin(x) * cos(y)');
+  const surface = new SurfaceEngine(math);
+  const base = { resolution: 12, xMin: -3, xMax: 3, yMin: -3, yMax: 3, zScale: 1.0, t: 0 };
+
+  surface.build({ ...base, surfaceThickness: 0 }, true);
+  const thinVerts = surface.vertCount;
+  const thinTris = surface.triCount;
+  assert.equal(surface.hasSlab, false);
+
+  surface.build({ ...base, surfaceThickness: 5 }, true);
+  assert.equal(surface.hasSlab, true);
+  assert.equal(surface.vertCount, thinVerts * 2);
+  assert.ok(surface.triCount > thinTris * 2, 'Extruded slab should include bottom face and 4 side walls');
+
+  // Sorted indices for translucent/glass slabs should match full slab triCount
+  const sorted = surface.buildSortedTriIndices(-3, -3);
+  assert.equal(sorted.length, surface.triCount);
+});
+
 test('VectorEngine builds discrete vectors, 3D vector fields, and gradient fields', () => {
   const math = new MathEngine();
   math.compile('sin(x) * cos(y)');

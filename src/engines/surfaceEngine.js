@@ -36,25 +36,32 @@ const mode = state.surfaceMode || 'scalar';
 const lapSymmetric = state.laplacianSymmetric !== false;
 this.surfaceMode = mode;
 
+const thicknessCm = Number.isFinite(state.surfaceThickness) ? Math.max(0, Math.min(10, state.surfaceThickness)) : 0;
+const hasSlab = thicknessCm > 1e-4;
 const N = Math.max(12, Math.min(useUint32 ? 180 : 120, Math.round(state.resolution)));
 const cols = N + 1;
 const rows = N + 1;
-const vertCount = cols * rows;
+const baseVertCount = cols * rows;
+const totalVerts = hasSlab ? baseVertCount * 2 : baseVertCount;
+const maxTriIndices = hasSlab ? (N * N * 12 + N * 24) : (N * N * 6);
 const coarseStride = Math.max(1, Math.round(N / 24));
 
-if (this.res !== N || !this.positions) {
+if (this.res !== N || this.hasSlab !== hasSlab || !this.positions) {
 this.res = N;
-this.vertCount = vertCount;
-this.positions = new Float32Array(vertCount * 3);
-this.normals = new Float32Array(vertCount * 3);
-this.heights = new Float32Array(vertCount);
-this.rawColorValues = new Float32Array(vertCount);
-this.validMask = new Uint8Array(vertCount);
+this.hasSlab = hasSlab;
+this.baseVertCount = baseVertCount;
+this.vertCount = totalVerts;
+this.positions = new Float32Array(totalVerts * 3);
+this.normals = new Float32Array(totalVerts * 3);
+this.heights = new Float32Array(totalVerts);
+this.rawColorValues = new Float32Array(baseVertCount);
+this.validMask = new Uint8Array(baseVertCount);
 const IdxArray = useUint32 ? Uint32Array : Uint16Array;
-this.triIndices = new IdxArray(N * N * 6);
+this.triIndices = new IdxArray(maxTriIndices);
 this.wireIndices = new IdxArray(N * (N + 1) * 4);
 this.coarseWireIndices = new IdxArray(4 * N * (Math.floor(N / coarseStride) + 3));
 }
+this.thicknessCm = thicknessCm;
 
 const xMin = state.xMin;
 const xMax = state.xMax > xMin + 1e-4 ? state.xMax : xMin + 1;
@@ -215,6 +222,61 @@ this.triIndices[ti++] = c;
 }
 }
 
+if (hasSlab) {
+const slabWorld = (thicknessCm / 10) * 0.48;
+for (let k = 0; k < baseVertCount; k++) {
+const bk = baseVertCount + k;
+pos[bk * 3 + 0] = pos[k * 3 + 0] - norm[k * 3 + 0] * slabWorld;
+pos[bk * 3 + 1] = pos[k * 3 + 1] - norm[k * 3 + 1] * slabWorld;
+pos[bk * 3 + 2] = pos[k * 3 + 2] - norm[k * 3 + 2] * slabWorld;
+norm[bk * 3 + 0] = -norm[k * 3 + 0];
+norm[bk * 3 + 1] = -norm[k * 3 + 1];
+norm[bk * 3 + 2] = -norm[k * 3 + 2];
+this.heights[bk] = this.heights[k];
+}
+// Bottom surface (reversed winding)
+for (let j = 0; j < N; j++) {
+for (let i = 0; i < N; i++) {
+const a = j * cols + i;
+const b = a + 1;
+const c = a + cols;
+const d = c + 1;
+if (vm[a] && vm[b] && vm[c] && vm[d]) {
+const ba = baseVertCount + a;
+const bb = baseVertCount + b;
+const bc = baseVertCount + c;
+const bd = baseVertCount + d;
+this.triIndices[ti++] = ba;
+this.triIndices[ti++] = bd;
+this.triIndices[ti++] = bb;
+this.triIndices[ti++] = ba;
+this.triIndices[ti++] = bc;
+this.triIndices[ti++] = bd;
+}
+}
+}
+// Stitch 4 boundary side walls (j=0, j=N, i=0, i=N)
+const addWallQuad = (v0, v1) => {
+if (!vm[v0] || !vm[v1]) return;
+const b0 = baseVertCount + v0;
+const b1 = baseVertCount + v1;
+this.triIndices[ti++] = v0;
+this.triIndices[ti++] = b1;
+this.triIndices[ti++] = v1;
+this.triIndices[ti++] = v0;
+this.triIndices[ti++] = b0;
+this.triIndices[ti++] = b1;
+};
+for (let i = 0; i < N; i++) {
+addWallQuad(i, i + 1);
+addWallQuad(N * cols + i + 1, N * cols + i);
+}
+for (let j = 0; j < N; j++) {
+addWallQuad((j + 1) * cols, j * cols);
+addWallQuad(j * cols + N, (j + 1) * cols + N);
+}
+}
+
 for (let j = 0; j <= N; j++) {
 for (let i = 0; i < N; i++) {
 const a = j * cols + i;
@@ -312,6 +374,42 @@ out[ti++] = a;
 out[ti++] = d;
 out[ti++] = c;
 }
+}
+}
+if (this.hasSlab) {
+const base = this.baseVertCount || (cols * cols);
+for (let j = jStart; j !== jEnd; j += jStep) {
+for (let i = iStart; i !== iEnd; i += iStep) {
+const a = j * cols + i;
+const b = a + 1;
+const c = a + cols;
+const d = c + 1;
+if (vm[a] && vm[b] && vm[c] && vm[d]) {
+out[ti++] = base + a;
+out[ti++] = base + d;
+out[ti++] = base + b;
+out[ti++] = base + a;
+out[ti++] = base + c;
+out[ti++] = base + d;
+}
+}
+}
+const addWallQuad = (v0, v1) => {
+if (!vm[v0] || !vm[v1]) return;
+out[ti++] = v0;
+out[ti++] = base + v1;
+out[ti++] = v1;
+out[ti++] = v0;
+out[ti++] = base + v0;
+out[ti++] = base + v1;
+};
+for (let i = 0; i < N; i++) {
+addWallQuad(i, i + 1);
+addWallQuad(N * cols + i + 1, N * cols + i);
+}
+for (let j = 0; j < N; j++) {
+addWallQuad((j + 1) * cols, j * cols);
+addWallQuad(j * cols + N, (j + 1) * cols + N);
 }
 }
 this._sortedTriCache[q] = out;

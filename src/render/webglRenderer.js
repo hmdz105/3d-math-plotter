@@ -121,19 +121,71 @@ uniform float uIor;
 uniform float uThickness;
 uniform float uIsLight;
 
-vec3 sampleStudioEnv(vec3 d, float isLight) {
-  float h = clamp(d.z * 0.5 + 0.5, 0.0, 1.0);
-  vec3 skyDark = mix(vec3(0.05, 0.08, 0.16), vec3(0.24, 0.36, 0.56), smoothstep(0.0, 1.0, h));
-  vec3 skyLight = mix(vec3(0.72, 0.78, 0.86), vec3(0.98, 0.99, 1.0), smoothstep(0.0, 1.0, h));
-  vec3 env = mix(skyDark, skyLight, isLight);
+vec3 sampleStudioEnv(vec3 d, float isLight, float sharpness) {
+  vec3 dir = normalize(d);
+  float s = clamp(sharpness, 0.0, 1.0);
+  float h = clamp(dir.z * 0.5 + 0.5, 0.0, 1.0);
+
+  // Studio sky dome (z >= 0) vs reflective studio floor (z < 0)
+  vec3 skyDark = mix(vec3(0.08, 0.13, 0.24), vec3(0.28, 0.42, 0.64), pow(max(dir.z, 0.0), 0.65));
+  vec3 skyLight = mix(vec3(0.76, 0.84, 0.94), vec3(0.98, 0.99, 1.0), pow(max(dir.z, 0.0), 0.55));
+  vec3 skyCol = mix(skyDark, skyLight, isLight);
+
+  vec3 floorDark = mix(vec3(0.03, 0.05, 0.09), vec3(0.09, 0.13, 0.20), smoothstep(-0.85, 0.0, dir.z));
+  vec3 floorLight = mix(vec3(0.32, 0.37, 0.44), vec3(0.62, 0.68, 0.76), smoothstep(-0.85, 0.0, dir.z));
+  vec3 floorCol = mix(floorDark, floorLight, isLight);
+
+  // Subtle reflected studio floor grid when mirror sharpness is high
+  if (dir.z < -0.02 && s > 0.15) {
+    vec2 gPos = dir.xy / max(-dir.z, 0.06);
+    vec2 cell = abs(fract(gPos * 0.45 - 0.5) - 0.5);
+    float line = 1.0 - smoothstep(0.02, 0.065, min(cell.x, cell.y));
+    float distFade = exp(-dot(gPos, gPos) * 0.035) * (1.0 - smoothstep(-0.18, -0.02, dir.z));
+    floorCol += vec3(line * distFade * s * (isLight > 0.5 ? 0.18 : 0.22));
+  }
+
+  // Crisp horizon transition (sharpens into a mirror horizon line at high reflectivity)
+  float horizSharp = mix(0.18, 0.018, s);
+  vec3 env = mix(floorCol, skyCol, smoothstep(-horizSharp, horizSharp, dir.z));
+  float horizGlow = exp(-pow(dir.z * mix(4.5, 16.0, s), 2.0)) * mix(0.22, 0.55, s);
+  env += mix(vec3(0.38, 0.54, 0.78), vec3(0.95, 0.98, 1.0), isLight) * horizGlow;
+
+  // Crisp studio softbox light panels + overhead key strips
   vec3 b1 = normalize(vec3(0.55, 0.45, 0.85));
   vec3 b2 = normalize(vec3(-0.65, -0.35, 0.68));
   vec3 b3 = normalize(vec3(0.45, -0.55, -0.78));
-  float s1 = pow(max(dot(d, b1), 0.0), 18.0) * 1.15;
-  float s2 = pow(max(dot(d, b2), 0.0), 14.0) * 0.65;
-  float s3 = pow(max(dot(d, b3), 0.0), 16.0) * 0.55;
-  float horizonBand = exp(-pow(d.z * 4.5, 2.0)) * (isLight > 0.5 ? 0.18 : 0.28);
-  return env + vec3(s1 + s2 + s3 + horizonBand);
+  float softExp = mix(18.0, 96.0, s);
+  float s1 = pow(max(dot(dir, b1), 0.0), softExp) * mix(1.1, 1.65, s);
+  float s2 = pow(max(dot(dir, b2), 0.0), softExp * 0.8) * mix(0.65, 1.15, s);
+  float s3 = pow(max(dot(dir, b3), 0.0), softExp * 0.85) * mix(0.55, 0.95, s);
+
+  // Hard-edged studio softbox panels visible at high mirror reflectivity
+  float panel1 = smoothstep(0.84, 0.89, dot(dir, b1)) * s * 1.15;
+  float panel2 = smoothstep(0.86, 0.91, dot(dir, b2)) * s * 0.82;
+  float rimStrip = smoothstep(0.88, 0.93, abs(dir.x) * (1.0 - abs(dir.z))) * s * 0.42;
+
+  return env + vec3(s1 + s2 + s3 + panel1 + panel2 + rimStrip);
+}
+
+vec3 sampleMirrorReflection(vec3 R, vec3 N, vec3 V, float isLight, float reflGain) {
+  vec3 envRefl = sampleStudioEnv(R, isLight, reflGain);
+  if (reflGain > 0.15) {
+    vec2 screenUV = gl_FragCoord.xy / max(uResolution, vec2(1.0));
+    vec3 Nv = normalize((uView * vec4(N, 0.0)).xyz);
+    vec3 Vv = normalize((uView * vec4(V, 0.0)).xyz);
+    if (dot(Nv, Vv) < 0.0) Nv = -Nv;
+    vec3 Rv = reflect(-Vv, Nv);
+    vec2 reflUV = screenUV + Rv.xy * 0.24;
+    vec2 edge = smoothstep(vec2(0.0), vec2(0.08), reflUV) * (vec2(1.0) - smoothstep(vec2(0.92), vec2(1.0), reflUV));
+    float valid = edge.x * edge.y * (1.0 - smoothstep(-0.15, 0.35, Rv.z));
+    if (valid > 0.01) {
+      vec3 sceneCol = texture2D(uSceneTex, clamp(reflUV, vec2(0.002), vec2(0.998))).rgb;
+      vec3 bgCol = mix(vec3(0.027, 0.043, 0.078), vec3(0.945, 0.961, 0.976), isLight);
+      float objMask = smoothstep(0.03, 0.12, length(sceneCol - bgCol));
+      envRefl = mix(envRefl, sceneCol * 1.08, objMask * valid * smoothstep(0.15, 0.85, reflGain) * 0.92);
+    }
+  }
+  return envRefl;
 }
 
 void main() {
@@ -160,21 +212,33 @@ float diff = min(
   1.15
 );
 float reflGain = clamp(uReflectivity, 0.0, 1.0);
+float pureMirror = pow(reflGain, 3.2);
+float mirrorGlint = min(
+  pow(max(dot(N, H1), 0.0), 320.0) * 1.45 +
+  pow(max(dot(N, H2), 0.0), 320.0) * 0.95 +
+  pow(max(dot(N, H3), 0.0), 320.0) * 1.25 +
+  pow(max(dot(N, H4), 0.0), 320.0) * 0.80,
+  1.8
+) * uLightStrength * pureMirror;
 
 if (uMaterial < 0.5) {
-  // 0: Phong (Classic)
+  // 0: Phong (Classic -> full mirror at 100% reflectivity)
   float spec = min(
     pow(max(dot(N, H1), 0.0), 36.0) * 0.38 +
     pow(max(dot(N, H2), 0.0), 36.0) * 0.24 +
     pow(max(dot(N, H3), 0.0), 36.0) * 0.38 +
     pow(max(dot(N, H4), 0.0), 36.0) * 0.24,
     0.85
-  ) * uLightStrength * (0.35 + 1.15 * reflGain);
+  ) * uLightStrength * (0.35 + 0.95 * reflGain);
   float shade = mix(1.0, 0.28 + 0.72 * diff, uLightStrength);
-  vec3 col = clamp(baseCol * shade + vec3(spec), 0.0, 1.0);
-  gl_FragColor = vec4(col, uOpacity);
+  vec3 phongCol = baseCol * shade + vec3(spec);
+  vec3 mirrorCol = sampleMirrorReflection(R, N, V, uIsLight, reflGain) + vec3(mirrorGlint);
+  float fres = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
+  float reflMix = mix(fres * reflGain * 0.45, 1.0, pureMirror);
+  vec3 col = mix(phongCol, mirrorCol, reflMix);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
 } else if (uMaterial < 1.5) {
-  // 1: Plastic (Glossy dielectric substrate + sharp white clearcoat + Fresnel)
+  // 1: Plastic (Glossy dielectric clearcoat -> full mirror at 100% reflectivity)
   float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
   float specTight = min(
     pow(max(dot(N, H1), 0.0), 110.0) * 0.72 +
@@ -182,28 +246,32 @@ if (uMaterial < 0.5) {
     pow(max(dot(N, H3), 0.0), 110.0) * 0.65 +
     pow(max(dot(N, H4), 0.0), 110.0) * 0.38,
     1.0
-  ) * uLightStrength * (0.25 + 1.25 * reflGain);
+  ) * uLightStrength * (0.25 + 1.15 * reflGain);
   float shade = mix(1.0, 0.24 + 0.76 * diff, uLightStrength);
-  vec3 env = sampleStudioEnv(R, uIsLight);
-  vec3 col = baseCol * shade + env * (fresnel * 0.58 * reflGain * uLightStrength) + vec3(specTight);
+  vec3 plasticCol = baseCol * shade + vec3(specTight);
+  vec3 mirrorCol = sampleMirrorReflection(R, N, V, uIsLight, reflGain) + vec3(mirrorGlint);
+  float reflMix = mix(fresnel * reflGain * 0.85, 1.0, pureMirror);
+  vec3 col = mix(plasticCol, mirrorCol, reflMix);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
 } else if (uMaterial < 2.5) {
-  // 2: Metal (Conductor Fresnel F0 = baseCol + colored studio reflections + brushed metallic spec)
+  // 2: Metal (Conductor Fresnel -> polished chrome mirror at 100% reflectivity)
   vec3 F = baseCol + (vec3(1.0) - baseCol) * pow(1.0 - NdotV, 5.0);
-  vec3 env = sampleStudioEnv(R, uIsLight);
+  vec3 mirrorCol = sampleMirrorReflection(R, N, V, uIsLight, reflGain);
   float specM = min(
     pow(max(dot(N, H1), 0.0), 52.0) * 0.65 +
     pow(max(dot(N, H2), 0.0), 52.0) * 0.38 +
     pow(max(dot(N, H3), 0.0), 52.0) * 0.60 +
     pow(max(dot(N, H4), 0.0), 52.0) * 0.35,
     1.0
-  ) * uLightStrength * (0.25 + 1.25 * reflGain);
-  vec3 specTint = mix(baseCol, vec3(1.0), 0.35);
-  vec3 metalBase = baseCol * (0.14 + 0.24 * diff) + env * F * mix(0.18, 1.15, reflGain) * mix(0.45, 0.95, uLightStrength);
-  vec3 col = metalBase + specTint * specM;
+  ) * uLightStrength * (0.25 + 1.15 * reflGain);
+  vec3 specTint = mix(baseCol, vec3(1.0), mix(0.35, 0.85, pureMirror));
+  vec3 metalDiffuse = baseCol * (0.14 + 0.24 * diff) * (1.0 - pureMirror);
+  vec3 mirrorTint = mix(F, mix(baseCol, vec3(1.0), 0.78), pureMirror);
+  vec3 metalRefl = mirrorCol * mirrorTint * mix(0.22, 1.0, reflGain);
+  vec3 col = metalDiffuse + metalRefl + specTint * (specM * (1.0 - 0.65 * pureMirror) + mirrorGlint);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
 } else {
-  // 3: Physically-Based Glass (user IOR + Snell screen-space refraction + RGB dispersion + TIR + Beer-Lambert thickness + caustics + Fresnel)
+  // 3: Physically-Based Glass (IOR + Snell screen-space refraction + RGB dispersion + TIR + Beer-Lambert -> silvered mirror at 100% reflectivity)
   vec2 screenUV = gl_FragCoord.xy / max(uResolution, vec2(1.0));
   vec3 Nv = normalize((uView * vec4(N, 0.0)).xyz);
   vec3 Vv = normalize((uView * vec4(V, 0.0)).xyz);
@@ -247,7 +315,7 @@ if (uMaterial < 0.5) {
   float r0 = (ior - 1.0) / (ior + 1.0);
   float f0 = r0 * r0;
   float fresnel = max(tir, f0 + (1.0 - f0) * pow(1.0 - NdotV, 5.0));
-  vec3 reflected = sampleStudioEnv(R, uIsLight);
+  vec3 reflected = sampleMirrorReflection(R, N, V, uIsLight, reflGain);
 
   // Dual-layer glass specular scaled by reflectivity
   float specOuter = min(
@@ -256,16 +324,16 @@ if (uMaterial < 0.5) {
     pow(max(dot(N, H3), 0.0), 220.0) * 0.95 +
     pow(max(dot(N, H4), 0.0), 220.0) * 0.55,
     1.35
-  ) * uLightStrength * (0.2 + 1.3 * reflGain);
+  ) * uLightStrength * (0.2 + 1.2 * reflGain);
   float specInner = min(
     pow(max(dot(N, H1), 0.0), 42.0) * 0.20 +
     pow(max(dot(N, H3), 0.0), 42.0) * 0.16,
     0.34
-  ) * uLightStrength * (0.2 + 1.2 * reflGain);
+  ) * uLightStrength * (0.2 + 1.0 * reflGain) * (1.0 - pureMirror);
 
-  vec3 edgeRim = baseCol * (pow(1.0 - NdotV, 3.0) * 0.28);
-  float reflMix = clamp(fresnel * (0.25 + 1.15 * reflGain) * (0.65 + 0.35 * uOpacity), 0.0, 1.0);
-  vec3 glassCol = mix(transmitted, reflected, reflMix) + edgeRim + vec3(specOuter + specInner);
+  vec3 edgeRim = baseCol * (pow(1.0 - NdotV, 3.0) * 0.28 * (1.0 - pureMirror));
+  float reflMix = mix(clamp(fresnel * (0.25 + 1.15 * reflGain) * (0.65 + 0.35 * uOpacity), 0.0, 1.0), 1.0, pureMirror);
+  vec3 glassCol = mix(transmitted, reflected, reflMix) + edgeRim + vec3(specOuter + specInner + mirrorGlint);
   vec3 finalCol = mix(rawScene, glassCol, clamp(0.25 + 0.75 * uOpacity, 0.0, 1.0));
   gl_FragColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
 }
@@ -996,12 +1064,7 @@ enqueueSurface(this.laplacianSurface, this.laplacianBufs, cfg.secondary);
 }
 }
 
-// Pass 1: Opaque surfaces (depth write enabled)
-for (const entry of opaqueSurfaces) {
-this._drawSurfaceMesh(...entry.args, false);
-}
-
-// Pass 1b: Opaque 3D vectors and gravity balls (drawn before translucent surfaces)
+// Pass 1a: Opaque 3D vectors and gravity balls (depth-tested, captured for mirror/glass reflections)
 if (st.showVectors && this.vectors) {
 this.drawVectors3D(mvp);
 }
@@ -1010,12 +1073,22 @@ if (this.balls && this.balls.count > 0) {
 this.drawBalls3D(mvp, eye);
 }
 
+const needsSceneReflect = (Number.isFinite(st.materialReflectivity) ? st.materialReflectivity : 0.6) > 0.15;
+
+// Pass 1b: Opaque surfaces (depth write enabled)
+if (opaqueSurfaces.length > 0 && needsSceneReflect) {
+this._captureSceneTex();
+}
+for (const entry of opaqueSurfaces) {
+this._drawSurfaceMesh(...entry.args, false);
+}
+
 // Pass 2: Translucent surfaces (depth write disabled, back-to-front sorted)
 if (translucentSurfaces.length > 1) {
 translucentSurfaces.sort((a, b) => b.opacity - a.opacity);
 }
 for (const entry of translucentSurfaces) {
-if (entry.material === 'glass') this._captureSceneTex();
+if (entry.material === 'glass' || needsSceneReflect) this._captureSceneTex();
 this._drawSurfaceMesh(...entry.args, true);
 }
 

@@ -72,3 +72,31 @@ test('Camera3D orbit, zoom, presets, and damped update work deterministically', 
   assert.equal(proj.length, 16);
   assert.equal(mvp.length, 16);
 });
+
+test('Camera3D Ball POV mode tracks a falling ball, supports free-look, and exits cleanly', () => {
+  const cam = new Camera3D();
+  const ball = { x: 1.0, y: -0.5, z: 3.0, vx: 0.2, vy: 0.1, vz: -4.0, r: 0.11 };
+
+  cam.enterBallPov(ball);
+  assert.equal(cam.povMode, true);
+  assert.equal(cam.povBall, ball);
+
+  ball.z = 2.2;
+  ball.vz = -5.5;
+  cam.updateBallPov(0.05, ball);
+  const eye = cam.getEye();
+  assert.ok(eye[2] < 3.0 && eye[2] >= 2.2);
+
+  const prevRadius = cam.targetRadius;
+  cam.orbit(0.4, -0.2);
+  assert.equal(cam.povYawOffset, 0.4);
+  assert.equal(cam.targetRadius, prevRadius);
+
+  const { mvp } = cam.getMatrices(16 / 9);
+  assert.equal(mvp.length, 16);
+  for (const v of mvp) assert.equal(Number.isFinite(v), true);
+
+  cam.setPreset('iso');
+  assert.equal(cam.povMode, false);
+  assert.equal(cam.povBall, null);
+});

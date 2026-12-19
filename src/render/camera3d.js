@@ -89,9 +89,89 @@ this.targetTheta = this.theta;
 this.targetPhi = this.phi;
 this.targetRadius = this.radius;
 this.targetLook = [0, 0, 0];
+
+this.povMode = false;
+this.povBall = null;
+this.povEye = [0, 0, 2];
+this.povDir = [0.25, 0.25, -0.935];
+this.povYawOffset = 0;
+this.povPitchOffset = 0;
+this.povFov = (68 * Math.PI) / 180;
+this.povNear = 0.02;
+}
+
+enterBallPov(ball) {
+if (!ball) return;
+this.povMode = true;
+this.povBall = ball;
+this.povYawOffset = 0;
+this.povPitchOffset = 0;
+const r = ball.r || 0.11;
+this.povEye = [ball.x, ball.y, ball.z + r * 0.35];
+const spd = Math.hypot(ball.vx || 0, ball.vy || 0, ball.vz || 0);
+if (spd > 0.25) {
+this.povDir = [ball.vx / spd, ball.vy / spd, ball.vz / spd];
+} else {
+// Look slightly forward and downward into the 3D surface as the ball drops
+const len = Math.hypot(0.35, 0.35, -0.87);
+this.povDir = [0.35 / len, 0.35 / len, -0.87 / len];
+}
+}
+
+exitBallPov() {
+if (!this.povMode) return;
+this.povMode = false;
+this.povBall = null;
+this.povYawOffset = 0;
+this.povPitchOffset = 0;
+}
+
+updateBallPov(dt, ball) {
+if (!this.povMode || !ball) return;
+this.povBall = ball;
+const r = ball.r || 0.11;
+const tx = ball.x;
+const ty = ball.y;
+const tz = ball.z + r * 0.35;
+const posK = 1 - Math.exp(-26 * Math.min(dt, 0.05));
+this.povEye[0] += (tx - this.povEye[0]) * posK;
+this.povEye[1] += (ty - this.povEye[1]) * posK;
+this.povEye[2] += (tz - this.povEye[2]) * posK;
+
+const vx = ball.vx || 0;
+const vy = ball.vy || 0;
+const vz = ball.vz || 0;
+const horiz = Math.hypot(vx, vy);
+const spd = Math.hypot(vx, vy, vz);
+if (spd > 0.18) {
+// While falling fast, look downward toward the approaching surface; while rolling, look smoothly ahead
+const dz = vz < -1.2 && horiz < 0.8 ? vz : vz * 0.65 - 0.18 * Math.min(1, horiz);
+const len = Math.hypot(vx, vy, dz) || 1;
+const dx = vx / len;
+const dy = vy / len;
+const ndz = Math.max(-0.92, Math.min(0.75, dz / len));
+const dirK = 1 - Math.exp(-5.5 * Math.min(dt, 0.05));
+this.povDir[0] += (dx - this.povDir[0]) * dirK;
+this.povDir[1] += (dy - this.povDir[1]) * dirK;
+this.povDir[2] += (ndz - this.povDir[2]) * dirK;
+const nLen = Math.hypot(this.povDir[0], this.povDir[1], this.povDir[2]) || 1;
+this.povDir[0] /= nLen;
+this.povDir[1] /= nLen;
+this.povDir[2] /= nLen;
+}
+}
+
+_getPovForward() {
+const baseYaw = Math.atan2(this.povDir[1], this.povDir[0]);
+const basePitch = Math.asin(Math.max(-0.95, Math.min(0.95, this.povDir[2])));
+const yaw = baseYaw + this.povYawOffset;
+const pitch = Math.max(-1.35, Math.min(1.35, basePitch + this.povPitchOffset));
+const cp = Math.cos(pitch);
+return [cp * Math.cos(yaw), cp * Math.sin(yaw), Math.sin(pitch)];
 }
 
 setPreset(name) {
+this.exitBallPov();
 if (name === 'iso' || name === 'reset') {
 this.targetTheta = Math.PI * 0.25;
 this.targetPhi = 1.02;
@@ -111,15 +191,22 @@ this.targetLook = [0, 0, 0];
 }
 
 orbit(dTheta, dPhi) {
+if (this.povMode) {
+this.povYawOffset += dTheta;
+this.povPitchOffset = Math.max(-1.2, Math.min(1.2, this.povPitchOffset - dPhi));
+return;
+}
 this.targetTheta += dTheta;
 this.targetPhi = Math.max(0.03, Math.min(Math.PI - 0.03, this.targetPhi + dPhi));
 }
 
 zoom(factor) {
+if (this.povMode) return;
 this.targetRadius = Math.max(3.5, Math.min(60, this.targetRadius * factor));
 }
 
 pan(dx, dy) {
+if (this.povMode) return;
 const basis = this.getBasis();
 const scale = this.radius * 0.0014;
 for (let i = 0; i < 3; i++) {
@@ -128,6 +215,7 @@ this.targetLook[i] += (-basis.right[i] * dx + basis.up[i] * dy) * scale;
 }
 
 update(dt, autoSpin) {
+if (this.povMode) return;
 if (autoSpin) this.targetTheta += dt * 0.35;
 const k = 1 - Math.exp(-12 * Math.min(dt, 0.05));
 this.theta += (this.targetTheta - this.theta) * k;
@@ -139,6 +227,9 @@ this.target[i] += (this.targetLook[i] - this.target[i]) * k;
 }
 
 getEye() {
+if (this.povMode) {
+return [this.povEye[0], this.povEye[1], this.povEye[2]];
+}
 const sp = Math.sin(this.phi);
 return [
 this.target[0] + this.radius * sp * Math.cos(this.theta),
@@ -150,9 +241,16 @@ this.target[2] + this.radius * Math.cos(this.phi)
 getBasis() {
 const eye = this.getEye();
 const upWorld = [0, 0, 1];
-let fx = this.target[0] - eye[0], fy = this.target[1] - eye[1], fz = this.target[2] - eye[2];
+let fx, fy, fz;
+if (this.povMode) {
+[fx, fy, fz] = this._getPovForward();
+} else {
+fx = this.target[0] - eye[0];
+fy = this.target[1] - eye[1];
+fz = this.target[2] - eye[2];
 const fLen = Math.hypot(fx, fy, fz) || 1;
 fx /= fLen; fy /= fLen; fz /= fLen;
+}
 
 let rx = fy * upWorld[2] - fz * upWorld[1];
 let ry = fz * upWorld[0] - fx * upWorld[2];
@@ -178,6 +276,14 @@ up: [ux, uy, uz]
 
 getMatrices(aspect) {
 const eye = this.getEye();
+if (this.povMode) {
+const fwd = this._getPovForward();
+const lookTarget = [eye[0] + fwd[0], eye[1] + fwd[1], eye[2] + fwd[2]];
+const proj = Mat4.perspective(this.povFov, aspect, this.povNear, this.far);
+const view = Mat4.lookAt(eye, lookTarget, [0, 0, 1]);
+const mvp = Mat4.multiply(proj, view);
+return { eye, proj, view, mvp };
+}
 const proj = Mat4.perspective(this.fov, aspect, this.near, this.far);
 const view = Mat4.lookAt(eye, this.target, [0, 0, 1]);
 const mvp = Mat4.multiply(proj, view);

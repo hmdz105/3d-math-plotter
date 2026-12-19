@@ -55,10 +55,17 @@ this.pulse(document.getElementById('vpStepFwdBtn'));
 return;
 }
 
+if (e.code === 'Escape' && this.camera.povMode) {
+e.preventDefault();
+this.anim.exitBallPov();
+return;
+}
+
 const key = e.key.toLowerCase();
 const viewMap = { i: 'iso', t: 'top', s: 'side', r: 'reset' };
 if (viewMap[key]) {
 e.preventDefault();
+if (this.camera.povMode) this.anim.exitBallPov();
 this.camera.setPreset(viewMap[key]);
 this.pulse(document.querySelector(`#cameraToolbar .cam-btn[data-view="${viewMap[key]}"]`));
 return;
@@ -79,6 +86,12 @@ if (key === 'b') {
 e.preventDefault();
 this.anim.pourBalls();
 this.pulse(document.getElementById('pourBallsBtn'));
+return;
+}
+if (key === 'v') {
+e.preventDefault();
+this.anim.toggleBallPov();
+this.pulse(document.getElementById('ballPovBtn'));
 }
 }
 }

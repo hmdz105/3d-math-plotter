@@ -65,8 +65,52 @@ return total;
 
 clearBalls() {
 if (!this.balls) return;
+if (this.camera.povMode) this.exitBallPov();
 this.balls.clear();
 this.bus.emit('balls:change', { count: 0 });
+}
+
+enterBallPov() {
+if (!this.balls) return false;
+if (this.balls.count === 0) {
+this.pourBalls();
+}
+const list = this.balls.balls;
+if (!list || list.length === 0) return false;
+// Pick the newest (highest / freshly falling) ball
+const idx = list.length - 1;
+this.povBall = list[idx];
+this.camera.enterBallPov(this.povBall);
+this.bus.emit('pov:change', { active: true, index: idx + 1, total: list.length });
+return true;
+}
+
+exitBallPov() {
+this.povBall = null;
+this.camera.exitBallPov();
+this.bus.emit('pov:change', { active: false, index: 0, total: this.balls ? this.balls.count : 0 });
+}
+
+toggleBallPov() {
+if (this.camera.povMode) {
+this.exitBallPov();
+return false;
+}
+return this.enterBallPov();
+}
+
+nextPovBall() {
+if (!this.balls || this.balls.count === 0) {
+this.exitBallPov();
+return false;
+}
+const list = this.balls.balls;
+const curIdx = list.indexOf(this.povBall);
+const nextIdx = curIdx === -1 ? 0 : (curIdx + 1) % list.length;
+this.povBall = list[nextIdx];
+this.camera.enterBallPov(this.povBall);
+this.bus.emit('pov:change', { active: true, index: nextIdx + 1, total: list.length });
+return true;
 }
 
 stepTime(dir) {
@@ -140,6 +184,22 @@ const prevCount = this.balls.count;
 this.balls.step(dt, this.getActiveSurfaces());
 if (this.balls.count !== prevCount) {
 this.bus.emit('balls:change', { count: this.balls.count });
+}
+}
+
+if (this.camera.povMode) {
+const list = this.balls ? this.balls.balls : [];
+if (!list || list.length === 0) {
+this.exitBallPov();
+} else {
+let idx = list.indexOf(this.povBall);
+if (idx === -1) {
+idx = list.length - 1;
+this.povBall = list[idx];
+this.camera.enterBallPov(this.povBall);
+this.bus.emit('pov:change', { active: true, index: idx + 1, total: list.length });
+}
+this.camera.updateBallPov(dt, this.povBall);
 }
 }
 

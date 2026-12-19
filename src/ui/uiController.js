@@ -848,6 +848,7 @@ const v = btn.dataset.view;
 if (v === 'auto') {
 this.store.set({ autoSpin: !this.store.get('autoSpin') });
 } else {
+if (this.camera.povMode) this.anim.exitBallPov();
 this.camera.setPreset(v);
 }
 });
@@ -894,6 +895,38 @@ this.anim.clearBalls();
 }
 this.bus.on('balls:change', ({ count }) => syncBallsUI(count));
 syncBallsUI(0);
+
+const ballPovBtn = document.getElementById('ballPovBtn');
+const ballPovLabel = document.getElementById('ballPovLabel');
+const nextBallBtn = document.getElementById('nextBallBtn');
+const nextBallLabel = document.getElementById('nextBallLabel');
+
+const syncPovUI = ({ active, index, total }) => {
+if (ballPovBtn) ballPovBtn.classList.toggle('active', Boolean(active));
+if (ballPovLabel) {
+ballPovLabel.innerHTML = active
+? 'Exit PO<span class="shortcut-key">V</span>'
+: 'Ball PO<span class="shortcut-key">V</span>';
+}
+if (nextBallBtn) nextBallBtn.style.display = active && total > 1 ? 'inline-flex' : 'none';
+if (nextBallLabel && active) nextBallLabel.textContent = `Ball #${index}/${total} »`;
+};
+
+if (ballPovBtn) {
+ballPovBtn.addEventListener('click', () => {
+const entered = this.anim.toggleBallPov();
+if (entered) {
+this.showToast('Ball POV active — drag to look around, Esc or V to exit');
+}
+});
+}
+if (nextBallBtn) {
+nextBallBtn.addEventListener('click', () => {
+this.anim.nextPovBall();
+});
+}
+this.bus.on('pov:change', (info) => syncPovUI(info));
+syncPovUI({ active: false, index: 0, total: 0 });
 
 const ballCountSlider = document.getElementById('ballCountSlider');
 const ballCountValLabel = document.getElementById('ballCountValLabel');

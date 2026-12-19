@@ -831,6 +831,7 @@ gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sphereIdxBuf);
 const rotMat = this._ballRotMat || (this._ballRotMat = new Float32Array(9));
 for (let i = 0; i < balls.length; i++) {
 const b = balls[i];
+if (this.camera.povMode && b === this.camera.povBall) continue;
 BallPhysicsEngine.quatToMat3(b.q, rotMat);
 gl.uniformMatrix3fv(loc.uRot, false, rotMat);
 gl.uniform3f(loc.uCenter, b.x, b.y, b.z);

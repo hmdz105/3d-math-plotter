@@ -3,7 +3,7 @@
 <head>
  <meta charset="UTF-8" />
  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
- <title>3D Math Plotter (ver. 2.9) — By @hmdz (aka Hamed.Z)</title>
+ <title>3D Math Plotter (ver. 2.10) — By @hmdz (aka Hamed.Z)</title>
   <link rel="stylesheet" href="./styles/main.css" />
 </head>
 <body>
@@ -16,7 +16,7 @@
  <div class="brand">
  <div class="brand-icon">3D</div>
  <div>
- <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.9)</span></div>
+ <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.10)</span></div>
  <div class="brand-sub">By @hmdz (aka Hamed.Z)</div>
  </div>
  </div>
@@ -640,6 +640,18 @@
  <span>Drop <span class="shortcut-key">b</span>alls!</span>
  </button>
 
+ <button type="button" id="ballPovBtn" class="vp-tool-btn has-tooltip" data-tooltip="Ride a falling ball in first-person view! Drag to look around (V)" aria-label="Ball POV: Ride a falling ball in first-person view (Shortcut: V)">
+ <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" />
+ <circle cx="12" cy="12" r="3" />
+ </svg>
+ <span id="ballPovLabel">Ball PO<span class="shortcut-key">V</span></span>
+ </button>
+
+ <button type="button" id="nextBallBtn" class="vp-tool-btn" title="Switch to another ball" style="display:none;">
+ <span id="nextBallLabel">Next Ball</span>
+ </button>
+
  <button type="button" id="clearBallsBtn" class="vp-tool-btn" title="Clear all balls" style="display:none;">
  <span id="clearBallsLabel">Clear (0)</span>
  </button>
@@ -664,7 +676,7 @@
  <button type="button" id="vpStepFwdBtn" class="anim-btn" title="Step Forward 0.1s (→)">Step »</button>
  </div>
  <div class="kbd-hint-pill">
- <kbd>Space</kbd> Play/Pause · <kbd>←</kbd>/<kbd>→</kbd> Step · <kbd>I</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>R</kbd> <kbd>A</kbd> View · <kbd>P</kbd> Probe · <kbd>B</kbd> Drop balls!
+ <kbd>Space</kbd> Play/Pause · <kbd>←</kbd>/<kbd>→</kbd> Step · <kbd>I</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>R</kbd> <kbd>A</kbd> View · <kbd>P</kbd> Probe · <kbd>B</kbd> Drop balls! · <kbd>V</kbd> Ball POV
  </div>
  </div>
 

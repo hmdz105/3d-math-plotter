@@ -120,13 +120,16 @@ uniform float uReflectivity;
 uniform float uIor;
 uniform float uThickness;
 uniform float uIsLight;
+uniform float uShowGrid;
+uniform int uBallCount;
+uniform vec4 uBallPosR[24];
+uniform vec3 uBallCol[24];
 
 vec3 sampleStudioEnv(vec3 d, float isLight, float sharpness) {
   vec3 dir = normalize(d);
   float s = clamp(sharpness, 0.0, 1.0);
-  float h = clamp(dir.z * 0.5 + 0.5, 0.0, 1.0);
 
-  // Studio sky dome (z >= 0) vs reflective studio floor (z < 0)
+  // Studio sky dome (z >= 0) vs dark studio floor (z < 0)
   vec3 skyDark = mix(vec3(0.08, 0.13, 0.24), vec3(0.28, 0.42, 0.64), pow(max(dir.z, 0.0), 0.65));
   vec3 skyLight = mix(vec3(0.76, 0.84, 0.94), vec3(0.98, 0.99, 1.0), pow(max(dir.z, 0.0), 0.55));
   vec3 skyCol = mix(skyDark, skyLight, isLight);
@@ -134,15 +137,6 @@ vec3 sampleStudioEnv(vec3 d, float isLight, float sharpness) {
   vec3 floorDark = mix(vec3(0.03, 0.05, 0.09), vec3(0.09, 0.13, 0.20), smoothstep(-0.85, 0.0, dir.z));
   vec3 floorLight = mix(vec3(0.32, 0.37, 0.44), vec3(0.62, 0.68, 0.76), smoothstep(-0.85, 0.0, dir.z));
   vec3 floorCol = mix(floorDark, floorLight, isLight);
-
-  // Subtle reflected studio floor grid when mirror sharpness is high
-  if (dir.z < -0.02 && s > 0.15) {
-    vec2 gPos = dir.xy / max(-dir.z, 0.06);
-    vec2 cell = abs(fract(gPos * 0.45 - 0.5) - 0.5);
-    float line = 1.0 - smoothstep(0.02, 0.065, min(cell.x, cell.y));
-    float distFade = exp(-dot(gPos, gPos) * 0.035) * (1.0 - smoothstep(-0.18, -0.02, dir.z));
-    floorCol += vec3(line * distFade * s * (isLight > 0.5 ? 0.18 : 0.22));
-  }
 
   // Crisp horizon transition (sharpens into a mirror horizon line at high reflectivity)
   float horizSharp = mix(0.18, 0.018, s);
@@ -167,25 +161,72 @@ vec3 sampleStudioEnv(vec3 d, float isLight, float sharpness) {
   return env + vec3(s1 + s2 + s3 + panel1 + panel2 + rimStrip);
 }
 
-vec3 sampleMirrorReflection(vec3 R, vec3 N, vec3 V, float isLight, float reflGain) {
-  vec3 envRefl = sampleStudioEnv(R, isLight, reflGain);
-  if (reflGain > 0.15) {
-    vec2 screenUV = gl_FragCoord.xy / max(uResolution, vec2(1.0));
-    vec3 Nv = normalize((uView * vec4(N, 0.0)).xyz);
-    vec3 Vv = normalize((uView * vec4(V, 0.0)).xyz);
-    if (dot(Nv, Vv) < 0.0) Nv = -Nv;
-    vec3 Rv = reflect(-Vv, Nv);
-    vec2 reflUV = screenUV + Rv.xy * 0.24;
-    vec2 edge = smoothstep(vec2(0.0), vec2(0.08), reflUV) * (vec2(1.0) - smoothstep(vec2(0.92), vec2(1.0), reflUV));
-    float valid = edge.x * edge.y * (1.0 - smoothstep(-0.15, 0.35, Rv.z));
-    if (valid > 0.01) {
-      vec3 sceneCol = texture2D(uSceneTex, clamp(reflUV, vec2(0.002), vec2(0.998))).rgb;
-      vec3 bgCol = mix(vec3(0.027, 0.043, 0.078), vec3(0.945, 0.961, 0.976), isLight);
-      float objMask = smoothstep(0.03, 0.12, length(sceneCol - bgCol));
-      envRefl = mix(envRefl, sceneCol * 1.08, objMask * valid * smoothstep(0.15, 0.85, reflGain) * 0.92);
+vec3 sampleMirrorReflection(vec3 P, vec3 R, float isLight, float reflGain) {
+  vec3 col = sampleStudioEnv(R, isLight, reflGain);
+  float bestT = 1e6;
+
+  // Physically exact 3D ray-plane intersection with the coordinate grid at z = 0 ([-4, 4] x [-4, 4])
+  if (uShowGrid > 0.5 && abs(R.z) > 1e-4) {
+    float tGrid = -P.z / R.z;
+    if (tGrid > 0.004 && tGrid < bestT) {
+      vec2 gp = P.xy + R.xy * tGrid;
+      if (abs(gp.x) <= 4.02 && abs(gp.y) <= 4.02) {
+        vec2 gCell = abs(fract((gp + 4.0) / 0.8 + 0.5) - 0.5) * 0.8;
+        float lineW = mix(0.025, 0.012, reflGain) * (1.0 + tGrid * 0.08);
+        float lineMask = 1.0 - smoothstep(lineW * 0.5, lineW * 1.6, min(gCell.x, gCell.y));
+        float fade = exp(-tGrid * 0.06);
+        vec3 gridCol = isLight > 0.5 ? vec3(0.25, 0.32, 0.45) : vec3(0.62, 0.72, 0.88);
+        col = mix(col, gridCol, lineMask * fade * (isLight > 0.5 ? 0.55 : 0.48));
+      }
     }
   }
-  return envRefl;
+
+  // Physically exact 3D ray-sphere intersection along reflected ray P + t * R
+  if (uBallCount > 0) {
+    bool hitBall = false;
+    vec3 hitCol = vec3(0.0);
+    vec3 hitN = vec3(0.0, 0.0, 1.0);
+    for (int i = 0; i < 24; i++) {
+      if (i >= uBallCount) break;
+      vec4 b = uBallPosR[i];
+      vec3 oc = P - b.xyz;
+      float proj = dot(oc, R);
+      float c2 = dot(oc, oc) - b.w * b.w;
+      float disc = proj * proj - c2;
+      if (disc > 0.0) {
+        float tHit = -proj - sqrt(disc);
+        if (tHit > 0.002 && tHit < bestT) {
+          bestT = tHit;
+          hitCol = uBallCol[i];
+          hitN = normalize((P + tHit * R) - b.xyz);
+          hitBall = true;
+        }
+      }
+    }
+    if (hitBall) {
+      vec3 L1 = normalize(vec3(0.55, 0.45, 0.85));
+      vec3 L2 = normalize(vec3(-0.60, -0.45, 0.72));
+      vec3 L3 = normalize(vec3(0.55, -0.45, -0.85));
+      vec3 L4 = normalize(vec3(-0.60, 0.45, -0.72));
+      vec3 Vb = -R;
+      float dBall = min(
+        max(dot(hitN, L1), 0.0) * 0.80 +
+        max(dot(hitN, L2), 0.0) * 0.40 +
+        max(dot(hitN, L3), 0.0) * 0.55 +
+        max(dot(hitN, L4), 0.0) * 0.30,
+        1.15
+      );
+      float sBall = min(
+        pow(max(dot(hitN, normalize(L1 + Vb)), 0.0), 48.0) * 0.60 +
+        pow(max(dot(hitN, normalize(L2 + Vb)), 0.0), 48.0) * 0.35 +
+        pow(max(dot(hitN, normalize(L3 + Vb)), 0.0), 48.0) * 0.40,
+        0.95
+      );
+      float rimBall = pow(1.0 - max(dot(hitN, Vb), 0.0), 2.5) * 0.22;
+      col = clamp(hitCol * (0.28 + 0.72 * dBall) + vec3(sBall) + hitCol * rimBall, 0.0, 1.0);
+    }
+  }
+  return col;
 }
 
 void main() {
@@ -232,7 +273,7 @@ if (uMaterial < 0.5) {
   ) * uLightStrength * (0.35 + 0.95 * reflGain);
   float shade = mix(1.0, 0.28 + 0.72 * diff, uLightStrength);
   vec3 phongCol = baseCol * shade + vec3(spec);
-  vec3 mirrorCol = sampleMirrorReflection(R, N, V, uIsLight, reflGain) + vec3(mirrorGlint);
+  vec3 mirrorCol = sampleMirrorReflection(vPos, R, uIsLight, reflGain) + vec3(mirrorGlint);
   float fres = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
   float reflMix = mix(fres * reflGain * 0.45, 1.0, pureMirror);
   vec3 col = mix(phongCol, mirrorCol, reflMix);
@@ -249,14 +290,14 @@ if (uMaterial < 0.5) {
   ) * uLightStrength * (0.25 + 1.15 * reflGain);
   float shade = mix(1.0, 0.24 + 0.76 * diff, uLightStrength);
   vec3 plasticCol = baseCol * shade + vec3(specTight);
-  vec3 mirrorCol = sampleMirrorReflection(R, N, V, uIsLight, reflGain) + vec3(mirrorGlint);
+  vec3 mirrorCol = sampleMirrorReflection(vPos, R, uIsLight, reflGain) + vec3(mirrorGlint);
   float reflMix = mix(fresnel * reflGain * 0.85, 1.0, pureMirror);
   vec3 col = mix(plasticCol, mirrorCol, reflMix);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
 } else if (uMaterial < 2.5) {
   // 2: Metal (Conductor Fresnel -> polished chrome mirror at 100% reflectivity)
   vec3 F = baseCol + (vec3(1.0) - baseCol) * pow(1.0 - NdotV, 5.0);
-  vec3 mirrorCol = sampleMirrorReflection(R, N, V, uIsLight, reflGain);
+  vec3 mirrorCol = sampleMirrorReflection(vPos, R, uIsLight, reflGain);
   float specM = min(
     pow(max(dot(N, H1), 0.0), 52.0) * 0.65 +
     pow(max(dot(N, H2), 0.0), 52.0) * 0.38 +
@@ -315,7 +356,7 @@ if (uMaterial < 0.5) {
   float r0 = (ior - 1.0) / (ior + 1.0);
   float f0 = r0 * r0;
   float fresnel = max(tir, f0 + (1.0 - f0) * pow(1.0 - NdotV, 5.0));
-  vec3 reflected = sampleMirrorReflection(R, N, V, uIsLight, reflGain);
+  vec3 reflected = sampleMirrorReflection(vPos, R, uIsLight, reflGain);
 
   // Dual-layer glass specular scaled by reflectivity
   float specOuter = min(
@@ -502,7 +543,11 @@ uMaterial: gl.getUniformLocation(this.surfaceProg, 'uMaterial'),
 uReflectivity: gl.getUniformLocation(this.surfaceProg, 'uReflectivity'),
 uIor: gl.getUniformLocation(this.surfaceProg, 'uIor'),
 uThickness: gl.getUniformLocation(this.surfaceProg, 'uThickness'),
-uIsLight: gl.getUniformLocation(this.surfaceProg, 'uIsLight')
+uIsLight: gl.getUniformLocation(this.surfaceProg, 'uIsLight'),
+uShowGrid: gl.getUniformLocation(this.surfaceProg, 'uShowGrid'),
+uBallCount: gl.getUniformLocation(this.surfaceProg, 'uBallCount'),
+uBallPosR: gl.getUniformLocation(this.surfaceProg, 'uBallPosR'),
+uBallCol: gl.getUniformLocation(this.surfaceProg, 'uBallCol')
 },
 pt: {
 aPos: gl.getAttribLocation(this.pointProg, 'aPos'),
@@ -861,6 +906,36 @@ gl.uniform1f(this.loc.surf.uThickness, Number.isFinite(st.surfaceThickness) ? st
 if (this.loc.surf.uIsLight) {
 gl.uniform1f(this.loc.surf.uIsLight, isLight ? 1.0 : 0.0);
 }
+if (this.loc.surf.uShowGrid) {
+gl.uniform1f(this.loc.surf.uShowGrid, st.showGrid ? 1.0 : 0.0);
+}
+if (this.loc.surf.uBallCount) {
+const balls = (this.balls && this.balls.balls) ? this.balls.balls : null;
+const maxBalls = 24;
+const count = balls ? Math.min(balls.length, maxBalls) : 0;
+gl.uniform1i(this.loc.surf.uBallCount, count);
+if (count > 0 && this.loc.surf.uBallPosR && this.loc.surf.uBallCol) {
+if (!this._reflBallPosR) {
+this._reflBallPosR = new Float32Array(maxBalls * 4);
+this._reflBallCol = new Float32Array(maxBalls * 3);
+}
+const startIdx = balls.length - count;
+for (let i = 0; i < count; i++) {
+const b = balls[startIdx + i];
+const p4 = i * 4;
+const c3 = i * 3;
+this._reflBallPosR[p4] = b.x;
+this._reflBallPosR[p4 + 1] = b.y;
+this._reflBallPosR[p4 + 2] = b.z;
+this._reflBallPosR[p4 + 3] = b.r;
+this._reflBallCol[c3] = b.color[0];
+this._reflBallCol[c3 + 1] = b.color[1];
+this._reflBallCol[c3 + 2] = b.color[2];
+}
+gl.uniform4fv(this.loc.surf.uBallPosR, this._reflBallPosR);
+gl.uniform3fv(this.loc.surf.uBallCol, this._reflBallCol);
+}
+}
 if (this.loc.surf.uResolution) {
 gl.uniform2f(this.loc.surf.uResolution, this.glCanvas.width, this.glCanvas.height);
 }
@@ -1073,12 +1148,7 @@ if (this.balls && this.balls.count > 0) {
 this.drawBalls3D(mvp, eye);
 }
 
-const needsSceneReflect = (Number.isFinite(st.materialReflectivity) ? st.materialReflectivity : 0.6) > 0.15;
-
 // Pass 1b: Opaque surfaces (depth write enabled)
-if (opaqueSurfaces.length > 0 && needsSceneReflect) {
-this._captureSceneTex();
-}
 for (const entry of opaqueSurfaces) {
 this._drawSurfaceMesh(...entry.args, false);
 }
@@ -1088,7 +1158,7 @@ if (translucentSurfaces.length > 1) {
 translucentSurfaces.sort((a, b) => b.opacity - a.opacity);
 }
 for (const entry of translucentSurfaces) {
-if (entry.material === 'glass' || needsSceneReflect) this._captureSceneTex();
+if (entry.material === 'glass') this._captureSceneTex();
 this._drawSurfaceMesh(...entry.args, true);
 }
 

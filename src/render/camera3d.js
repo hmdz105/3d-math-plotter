@@ -105,8 +105,14 @@ this.freeEye = [10, 10, 8];
 this.freeYaw = -Math.PI * 0.75;
 this.freePitch = -0.5;
 this.freeVel = [0, 0, 0];
-this.freeFov = (56 * Math.PI) / 180;
+this.freeLens = 'normal';
+this.freeFov = (50 * Math.PI) / 180;
 this.freeNear = 0.03;
+}
+
+setFreeLens(mode) {
+this.freeLens = mode === 'wide' ? 'wide' : 'normal';
+this.freeFov = ((this.freeLens === 'wide' ? 82 : 50) * Math.PI) / 180;
 }
 
 enterBallPov(ball) {

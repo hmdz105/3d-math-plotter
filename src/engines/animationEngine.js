@@ -131,14 +131,14 @@ enterFreeCam() {
 if (this.camera.povMode) this.exitBallPov();
 this.freeMoveKeys = { forward: false, back: false, left: false, right: false, up: false, down: false, fast: false };
 this.camera.enterFreeCam();
-this.bus.emit('free:change', { active: true });
+this.bus.emit('free:change', { active: true, lens: this.camera.freeLens });
 return true;
 }
 
 exitFreeCam() {
 this.freeMoveKeys = { forward: false, back: false, left: false, right: false, up: false, down: false, fast: false };
 this.camera.exitFreeCam();
-this.bus.emit('free:change', { active: false });
+this.bus.emit('free:change', { active: false, lens: this.camera.freeLens });
 }
 
 toggleFreeCam() {
@@ -147,6 +147,13 @@ this.exitFreeCam();
 return false;
 }
 return this.enterFreeCam();
+}
+
+toggleFreeLens() {
+const next = this.camera.freeLens === 'wide' ? 'normal' : 'wide';
+this.camera.setFreeLens(next);
+this.bus.emit('free:change', { active: this.camera.freeMode, lens: next });
+return next;
 }
 
 stepTime(dir) {

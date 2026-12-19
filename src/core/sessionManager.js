@@ -19,6 +19,7 @@ export function createDefaultState(defaultExpr = 'sin(2*r - 2*t) / (1 + 0.35*r)'
     playing: true,
     loopMode: 'loop',
     renderStyle: 'surface-wire',
+    surfaceMaterial: 'phong',
     colormap: 'viridis',
     resolution: 96,
     opacity: 1.0,
@@ -127,6 +128,7 @@ export class SessionManager {
         showSurface: state.showSurface !== false,
         surfaceMode: state.surfaceMode,
         renderStyle: state.renderStyle,
+        surfaceMaterial: state.surfaceMaterial || 'phong',
         colormap: state.colormap,
         customPaletteStops: stops,
         resolution: state.resolution,
@@ -188,6 +190,7 @@ export class SessionManager {
     const vec = data.vectors && typeof data.vectors === 'object' ? data.vectors : {};
 
     const validStyles = ['surface-wire', 'surface', 'mesh', 'wireframe', 'points'];
+    const validMaterials = ['phong', 'plastic', 'metal', 'glass'];
     const validMaps = ['viridis', 'thermal', 'plasma', 'inferno', 'ocean', 'rainbow', 'custom'];
     const validLapMaps = ['viridis', 'thermal', 'plasma', 'inferno', 'ocean', 'rainbow'];
     const validModes = ['scalar', 'laplacian-surface', 'laplacian-color', 'both'];
@@ -214,6 +217,7 @@ export class SessionManager {
       showSurface: pickBool(disp.showSurface, def.showSurface),
       surfaceMode: pickEnum(disp.surfaceMode, validModes, def.surfaceMode),
       renderStyle: pickEnum(disp.renderStyle, validStyles, def.renderStyle),
+      surfaceMaterial: pickEnum(disp.surfaceMaterial, validMaterials, def.surfaceMaterial),
       colormap: pickEnum(disp.colormap, validMaps, def.colormap),
       resolution: Math.round(pickNum(disp.resolution, def.resolution, 20, 180)),
       opacity: pickNum(disp.opacity, def.opacity, 0.2, 1.0),

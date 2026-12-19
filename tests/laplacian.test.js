@@ -234,6 +234,7 @@ test('resolveSurfaceRenderConfig handles laplacian-color hybrid mode cleanly', (
   assert.deepEqual(cfg.primary, {
     role: 'scalar',
     style: 'surface',
+    material: 'phong',
     opacity: 0.85,
     colormap: 'thermal',
     colormapSlot: 'laplacian',

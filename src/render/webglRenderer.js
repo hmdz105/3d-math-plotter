@@ -1,6 +1,6 @@
 import { ColorPalettes } from './colorPalettes.js';
 import { Mat4 } from './camera3d.js';
-import { normalizeSurfaceStyle, getSurfaceStyleShortLabel, resolveSurfaceRenderConfig } from './surfaceStyles.js';
+import { normalizeSurfaceStyle, getSurfaceStyleShortLabel, resolveSurfaceRenderConfig, getSurfaceMaterialCode } from './surfaceStyles.js';
 import { BallPhysicsEngine } from '../engines/ballPhysicsEngine.js';
 
 /* =========================================================================
@@ -112,6 +112,25 @@ uniform sampler2D uColormap;
 uniform vec3 uEye;
 uniform float uOpacity;
 uniform float uLightStrength;
+uniform float uMaterial;
+uniform float uIsLight;
+
+vec3 sampleStudioEnv(vec3 d, float isLight) {
+  float h = clamp(d.z * 0.5 + 0.5, 0.0, 1.0);
+  vec3 skyDark = mix(vec3(0.05, 0.08, 0.16), vec3(0.24, 0.36, 0.56), smoothstep(0.0, 1.0, h));
+  vec3 skyLight = mix(vec3(0.72, 0.78, 0.86), vec3(0.98, 0.99, 1.0), smoothstep(0.0, 1.0, h));
+  vec3 env = mix(skyDark, skyLight, isLight);
+  // Crisp studio softbox strips (top & bottom) for realistic metal & glass reflections
+  vec3 b1 = normalize(vec3(0.55, 0.45, 0.85));
+  vec3 b2 = normalize(vec3(-0.65, -0.35, 0.68));
+  vec3 b3 = normalize(vec3(0.45, -0.55, -0.78));
+  float s1 = pow(max(dot(d, b1), 0.0), 18.0) * 1.15;
+  float s2 = pow(max(dot(d, b2), 0.0), 14.0) * 0.65;
+  float s3 = pow(max(dot(d, b3), 0.0), 16.0) * 0.55;
+  float horizonBand = exp(-pow(d.z * 4.5, 2.0)) * (isLight > 0.5 ? 0.18 : 0.28);
+  return env + vec3(s1 + s2 + s3 + horizonBand);
+}
+
 void main() {
 vec3 baseCol = texture2D(uColormap, vec2(clamp(vHeight, 0.0, 1.0), 0.5)).rgb;
 vec3 N = normalize(vNormal);
@@ -121,6 +140,8 @@ vec3 L2 = normalize(vec3(-0.60, -0.45, 0.72));
 vec3 L3 = normalize(vec3(0.55, -0.45, -0.85));
 vec3 L4 = normalize(vec3(-0.60, 0.45, -0.72));
 vec3 V = normalize(uEye - vPos);
+float NdotV = max(dot(N, V), 0.0);
+vec3 R = reflect(-V, N);
 vec3 H1 = normalize(L1 + V);
 vec3 H2 = normalize(L2 + V);
 vec3 H3 = normalize(L3 + V);
@@ -133,17 +154,83 @@ float diff = min(
   max(dot(N, L4), 0.0) * 0.42,
   1.15
 );
-float spec = min(
-  pow(max(dot(N, H1), 0.0), 36.0) * 0.38 +
-  pow(max(dot(N, H2), 0.0), 36.0) * 0.24 +
-  pow(max(dot(N, H3), 0.0), 36.0) * 0.38 +
-  pow(max(dot(N, H4), 0.0), 36.0) * 0.24,
-  0.85
-) * uLightStrength;
-float shade = mix(1.0, 0.28 + 0.72 * diff, uLightStrength);
 
-vec3 col = clamp(baseCol * shade + vec3(spec), 0.0, 1.0);
-gl_FragColor = vec4(col, uOpacity);
+if (uMaterial < 0.5) {
+  // 0: Phong (Classic)
+  float spec = min(
+    pow(max(dot(N, H1), 0.0), 36.0) * 0.38 +
+    pow(max(dot(N, H2), 0.0), 36.0) * 0.24 +
+    pow(max(dot(N, H3), 0.0), 36.0) * 0.38 +
+    pow(max(dot(N, H4), 0.0), 36.0) * 0.24,
+    0.85
+  ) * uLightStrength;
+  float shade = mix(1.0, 0.28 + 0.72 * diff, uLightStrength);
+  vec3 col = clamp(baseCol * shade + vec3(spec), 0.0, 1.0);
+  gl_FragColor = vec4(col, uOpacity);
+} else if (uMaterial < 1.5) {
+  // 1: Plastic (Glossy dielectric substrate + sharp white clearcoat + subtle Fresnel)
+  float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 5.0);
+  float specTight = min(
+    pow(max(dot(N, H1), 0.0), 110.0) * 0.72 +
+    pow(max(dot(N, H2), 0.0), 110.0) * 0.42 +
+    pow(max(dot(N, H3), 0.0), 110.0) * 0.65 +
+    pow(max(dot(N, H4), 0.0), 110.0) * 0.38,
+    1.0
+  ) * uLightStrength;
+  float shade = mix(1.0, 0.24 + 0.76 * diff, uLightStrength);
+  vec3 env = sampleStudioEnv(R, uIsLight);
+  vec3 col = baseCol * shade + env * (fresnel * 0.36 * uLightStrength) + vec3(specTight);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
+} else if (uMaterial < 2.5) {
+  // 2: Metal (Conductor Fresnel F0 = baseCol + colored studio reflections + brushed metallic spec)
+  vec3 F = baseCol + (vec3(1.0) - baseCol) * pow(1.0 - NdotV, 5.0);
+  vec3 env = sampleStudioEnv(R, uIsLight);
+  float specM = min(
+    pow(max(dot(N, H1), 0.0), 52.0) * 0.65 +
+    pow(max(dot(N, H2), 0.0), 52.0) * 0.38 +
+    pow(max(dot(N, H3), 0.0), 52.0) * 0.60 +
+    pow(max(dot(N, H4), 0.0), 52.0) * 0.35,
+    1.0
+  ) * uLightStrength;
+  vec3 specTint = mix(baseCol, vec3(1.0), 0.35);
+  vec3 metalBase = baseCol * (0.14 + 0.24 * diff) + env * F * mix(0.45, 0.95, uLightStrength);
+  vec3 col = metalBase + specTint * specM;
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
+} else {
+  // 3: Glass (IOR 1.52 Schlick Fresnel + RGB chromatic dispersion refraction + Beer-Lambert thickness + crisp glints)
+  float fresnel = 0.043 + 0.957 * pow(1.0 - NdotV, 5.0);
+  vec3 rR = refract(-V, N, 1.0 / 1.50);
+  vec3 rG = refract(-V, N, 1.0 / 1.52);
+  vec3 rB = refract(-V, N, 1.0 / 1.54);
+  if (length(rR) < 1e-4) rR = R;
+  if (length(rG) < 1e-4) rG = R;
+  if (length(rB) < 1e-4) rB = R;
+  vec3 refrEnv = vec3(
+    sampleStudioEnv(normalize(rR), uIsLight).r,
+    sampleStudioEnv(normalize(rG), uIsLight).g,
+    sampleStudioEnv(normalize(rB), uIsLight).b
+  );
+  float thickness = 1.0 / max(NdotV, 0.28);
+  vec3 absorption = exp(-(vec3(1.0) - baseCol) * (0.48 * thickness));
+  vec3 transmitted = mix(baseCol * 0.45, refrEnv * absorption, 0.78);
+  vec3 reflected = sampleStudioEnv(R, uIsLight);
+  float specSharp = min(
+    pow(max(dot(N, H1), 0.0), 180.0) * 0.95 +
+    pow(max(dot(N, H2), 0.0), 180.0) * 0.55 +
+    pow(max(dot(N, H3), 0.0), 180.0) * 0.90 +
+    pow(max(dot(N, H4), 0.0), 180.0) * 0.50,
+    1.25
+  ) * uLightStrength;
+  float specBroad = min(
+    pow(max(dot(N, H1), 0.0), 28.0) * 0.16 +
+    pow(max(dot(N, H3), 0.0), 28.0) * 0.14,
+    0.30
+  ) * uLightStrength;
+  float glassSpec = specSharp + specBroad;
+  vec3 col = mix(transmitted, reflected, fresnel) + vec3(glassSpec);
+  float outAlpha = clamp(mix(0.16, 0.92, fresnel) * uOpacity + glassSpec * 0.65, 0.06, 0.98);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), outAlpha);
+}
 }`
 );
 
@@ -302,7 +389,9 @@ aHeight: gl.getAttribLocation(this.surfaceProg, 'aHeight'),
 uColormap: gl.getUniformLocation(this.surfaceProg, 'uColormap'),
 uEye: gl.getUniformLocation(this.surfaceProg, 'uEye'),
 uOpacity: gl.getUniformLocation(this.surfaceProg, 'uOpacity'),
-uLightStrength: gl.getUniformLocation(this.surfaceProg, 'uLightStrength')
+uLightStrength: gl.getUniformLocation(this.surfaceProg, 'uLightStrength'),
+uMaterial: gl.getUniformLocation(this.surfaceProg, 'uMaterial'),
+uIsLight: gl.getUniformLocation(this.surfaceProg, 'uIsLight')
 },
 pt: {
 aPos: gl.getAttribLocation(this.pointProg, 'aPos'),
@@ -627,6 +716,12 @@ this._setProjUniforms(this.loc.surf, mvp);
 gl.uniform3fv(this.loc.surf.uEye, eye);
 gl.uniform1f(this.loc.surf.uOpacity, opacity);
 gl.uniform1f(this.loc.surf.uLightStrength, st.lighting);
+if (this.loc.surf.uMaterial) {
+gl.uniform1f(this.loc.surf.uMaterial, getSurfaceMaterialCode(st.surfaceMaterial));
+}
+if (this.loc.surf.uIsLight) {
+gl.uniform1f(this.loc.surf.uIsLight, isLight ? 1.0 : 0.0);
+}
 
 gl.activeTexture(gl.TEXTURE0);
 gl.bindTexture(gl.TEXTURE_2D, colormapTex);
@@ -808,7 +903,7 @@ layerCfg.isSecondary
 opacity: layerCfg.opacity,
 isFilled: layerCfg.style === 'surface' || layerCfg.style === 'surface-wire'
 };
-if (layerCfg.opacity < 0.99) {
+if (layerCfg.opacity < 0.99 || layerCfg.material === 'glass') {
 translucentSurfaces.push(entry);
 } else {
 opaqueSurfaces.push(entry);

@@ -396,6 +396,14 @@ const initRenderStyle = this.store.get('renderStyle') || 'surface-wire';
 renderStyleSelect.value = initRenderStyle;
 renderStyleSelect.addEventListener('change', () => this.store.set({ renderStyle: renderStyleSelect.value }));
 
+const surfaceMaterialSelect = document.getElementById('surfaceMaterialSelect');
+if (surfaceMaterialSelect) {
+surfaceMaterialSelect.value = this.store.get('surfaceMaterial') || 'phong';
+surfaceMaterialSelect.addEventListener('change', () => {
+this.store.set({ surfaceMaterial: surfaceMaterialSelect.value });
+});
+}
+
 const initColormap = this.store.get('colormap') || 'viridis';
 colormapSelect.value = initColormap;
 colormapSelect.addEventListener('change', () => {
@@ -1255,6 +1263,7 @@ if (sidebarPlayBtn) sidebarPlayBtn.textContent = st.playing ? '❚❚ Pause' : '
 
 // 3. Display & Custom Palette
 setVal('renderStyleSelect', st.renderStyle);
+setVal('surfaceMaterialSelect', st.surfaceMaterial || 'phong');
 setVal('resSlider', st.resolution);
 setText('resValLabel', `${st.resolution} × ${st.resolution}`);
 setVal('opacitySlider', st.opacity);

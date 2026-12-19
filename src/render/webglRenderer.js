@@ -109,6 +109,9 @@ varying vec3 vPos;
 varying vec3 vNormal;
 varying float vHeight;
 uniform sampler2D uColormap;
+uniform sampler2D uSceneTex;
+uniform vec2 uResolution;
+uniform mat4 uView;
 uniform vec3 uEye;
 uniform float uOpacity;
 uniform float uLightStrength;
@@ -120,7 +123,6 @@ vec3 sampleStudioEnv(vec3 d, float isLight) {
   vec3 skyDark = mix(vec3(0.05, 0.08, 0.16), vec3(0.24, 0.36, 0.56), smoothstep(0.0, 1.0, h));
   vec3 skyLight = mix(vec3(0.72, 0.78, 0.86), vec3(0.98, 0.99, 1.0), smoothstep(0.0, 1.0, h));
   vec3 env = mix(skyDark, skyLight, isLight);
-  // Crisp studio softbox strips (top & bottom) for realistic metal & glass reflections
   vec3 b1 = normalize(vec3(0.55, 0.45, 0.85));
   vec3 b2 = normalize(vec3(-0.65, -0.35, 0.68));
   vec3 b3 = normalize(vec3(0.45, -0.55, -0.78));
@@ -197,39 +199,67 @@ if (uMaterial < 0.5) {
   vec3 col = metalBase + specTint * specM;
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), uOpacity);
 } else {
-  // 3: Glass (IOR 1.52 Schlick Fresnel + RGB chromatic dispersion refraction + Beer-Lambert thickness + crisp glints)
-  float fresnel = 0.043 + 0.957 * pow(1.0 - NdotV, 5.0);
-  vec3 rR = refract(-V, N, 1.0 / 1.50);
-  vec3 rG = refract(-V, N, 1.0 / 1.52);
-  vec3 rB = refract(-V, N, 1.0 / 1.54);
-  if (length(rR) < 1e-4) rR = R;
-  if (length(rG) < 1e-4) rG = R;
-  if (length(rB) < 1e-4) rB = R;
-  vec3 refrEnv = vec3(
-    sampleStudioEnv(normalize(rR), uIsLight).r,
-    sampleStudioEnv(normalize(rG), uIsLight).g,
-    sampleStudioEnv(normalize(rB), uIsLight).b
+  // 3: Physically-Based Glass (Snell screen-space refraction + RGB dispersion + TIR + Beer-Lambert + caustics + Fresnel)
+  vec2 screenUV = gl_FragCoord.xy / max(uResolution, vec2(1.0));
+  vec3 Nv = normalize((uView * vec4(N, 0.0)).xyz);
+  vec3 Vv = normalize((uView * vec4(V, 0.0)).xyz);
+  if (dot(Nv, Vv) < 0.0) Nv = -Nv;
+
+  // Snell's Law refraction with chromatic dispersion (R: 1.49, G: 1.52, B: 1.56)
+  vec3 rR = refract(-Vv, Nv, 1.0 / 1.49);
+  vec3 rG = refract(-Vv, Nv, 1.0 / 1.52);
+  vec3 rB = refract(-Vv, Nv, 1.0 / 1.56);
+  float tir = step(dot(rG, rG), 1e-4);
+
+  // Bend screen-space rays through the live scene behind the glass
+  float bendScale = 0.085 * (0.4 + 0.6 * uOpacity);
+  vec2 uvR = clamp(screenUV + (rR.xy + Vv.xy) * bendScale, vec2(0.002), vec2(0.998));
+  vec2 uvG = clamp(screenUV + (rG.xy + Vv.xy) * bendScale, vec2(0.002), vec2(0.998));
+  vec2 uvB = clamp(screenUV + (rB.xy + Vv.xy) * bendScale, vec2(0.002), vec2(0.998));
+
+  vec3 rawScene = texture2D(uSceneTex, screenUV).rgb;
+  vec3 refrScene = vec3(
+    texture2D(uSceneTex, uvR).r,
+    texture2D(uSceneTex, uvG).g,
+    texture2D(uSceneTex, uvB).b
   );
-  float thickness = 1.0 / max(NdotV, 0.28);
-  vec3 absorption = exp(-(vec3(1.0) - baseCol) * (0.48 * thickness));
-  vec3 transmitted = mix(baseCol * 0.45, refrEnv * absorption, 0.78);
+
+  // Beer-Lambert optical thickness & glass body tint absorption
+  float thickness = 1.0 / max(NdotV, 0.24);
+  vec3 absorption = exp(-(vec3(1.0) - baseCol) * (0.45 * thickness * uOpacity));
+  vec3 transmitted = refrScene * absorption;
+
+  // Subtle internal caustic focusing along curved glass ridges
+  vec3 refrWorld = refract(-V, N, 1.0 / 1.52);
+  float caustic = (
+    pow(max(dot(refrWorld, -L1), 0.0), 10.0) * 0.22 +
+    pow(max(dot(refrWorld, -L3), 0.0), 10.0) * 0.18
+  ) * uLightStrength;
+  transmitted += baseCol * caustic;
+
+  // True dielectric Schlick Fresnel (IOR 1.52 -> F0 = 0.043) + Total Internal Reflection
+  float fresnel = max(tir, 0.043 + 0.957 * pow(1.0 - NdotV, 5.0));
   vec3 reflected = sampleStudioEnv(R, uIsLight);
-  float specSharp = min(
-    pow(max(dot(N, H1), 0.0), 180.0) * 0.95 +
-    pow(max(dot(N, H2), 0.0), 180.0) * 0.55 +
-    pow(max(dot(N, H3), 0.0), 180.0) * 0.90 +
-    pow(max(dot(N, H4), 0.0), 180.0) * 0.50,
-    1.25
+
+  // Dual-layer glass specular: razor-sharp outer air->glass glint + softer internal glass->air sheen
+  float specOuter = min(
+    pow(max(dot(N, H1), 0.0), 220.0) * 1.05 +
+    pow(max(dot(N, H2), 0.0), 220.0) * 0.60 +
+    pow(max(dot(N, H3), 0.0), 220.0) * 0.95 +
+    pow(max(dot(N, H4), 0.0), 220.0) * 0.55,
+    1.35
   ) * uLightStrength;
-  float specBroad = min(
-    pow(max(dot(N, H1), 0.0), 28.0) * 0.16 +
-    pow(max(dot(N, H3), 0.0), 28.0) * 0.14,
-    0.30
+  float specInner = min(
+    pow(max(dot(N, H1), 0.0), 42.0) * 0.20 +
+    pow(max(dot(N, H3), 0.0), 42.0) * 0.16,
+    0.34
   ) * uLightStrength;
-  float glassSpec = specSharp + specBroad;
-  vec3 col = mix(transmitted, reflected, fresnel) + vec3(glassSpec);
-  float outAlpha = clamp(mix(0.16, 0.92, fresnel) * uOpacity + glassSpec * 0.65, 0.06, 0.98);
-  gl_FragColor = vec4(clamp(col, 0.0, 1.0), outAlpha);
+
+  // Grazing edge tint highlights 3D glass silhouette thickness
+  vec3 edgeRim = baseCol * (pow(1.0 - NdotV, 3.0) * 0.28);
+  vec3 glassCol = mix(transmitted, reflected, clamp(fresnel * (0.65 + 0.35 * uOpacity), 0.0, 1.0)) + edgeRim + vec3(specOuter + specInner);
+  vec3 finalCol = mix(rawScene, glassCol, clamp(0.25 + 0.75 * uOpacity, 0.0, 1.0));
+  gl_FragColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
 }
 }`
 );
@@ -387,6 +417,8 @@ aNormal: gl.getAttribLocation(this.surfaceProg, 'aNormal'),
 aHeight: gl.getAttribLocation(this.surfaceProg, 'aHeight'),
 ...projLocs(this.surfaceProg),
 uColormap: gl.getUniformLocation(this.surfaceProg, 'uColormap'),
+uSceneTex: gl.getUniformLocation(this.surfaceProg, 'uSceneTex'),
+uResolution: gl.getUniformLocation(this.surfaceProg, 'uResolution'),
 uEye: gl.getUniformLocation(this.surfaceProg, 'uEye'),
 uOpacity: gl.getUniformLocation(this.surfaceProg, 'uOpacity'),
 uLightStrength: gl.getUniformLocation(this.surfaceProg, 'uLightStrength'),
@@ -504,6 +536,25 @@ this.sphereIdxCount = sphereGeo.indexCount;
 
 this.colormapTex = this._createColormapTexture();
 this.lapColormapTex = this._createColormapTexture();
+this.sceneTex = this._createColormapTexture();
+this.sceneTexW = 0;
+this.sceneTexH = 0;
+}
+
+_captureSceneTex() {
+const gl = this.gl;
+const w = this.glCanvas.width;
+const h = this.glCanvas.height;
+if (w <= 0 || h <= 0) return;
+gl.activeTexture(gl.TEXTURE1);
+gl.bindTexture(gl.TEXTURE_2D, this.sceneTex);
+if (this.sceneTexW !== w || this.sceneTexH !== h) {
+gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, w, h, 0);
+this.sceneTexW = w;
+this.sceneTexH = h;
+} else {
+gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+}
 }
 
 _uploadColormapTo(tex, name) {
@@ -722,6 +773,14 @@ gl.uniform1f(this.loc.surf.uMaterial, getSurfaceMaterialCode(st.surfaceMaterial)
 if (this.loc.surf.uIsLight) {
 gl.uniform1f(this.loc.surf.uIsLight, isLight ? 1.0 : 0.0);
 }
+if (this.loc.surf.uResolution) {
+gl.uniform2f(this.loc.surf.uResolution, this.glCanvas.width, this.glCanvas.height);
+}
+if (this.loc.surf.uSceneTex && this.sceneTex) {
+gl.activeTexture(gl.TEXTURE1);
+gl.bindTexture(gl.TEXTURE_2D, this.sceneTex);
+gl.uniform1i(this.loc.surf.uSceneTex, 1);
+}
 
 gl.activeTexture(gl.TEXTURE0);
 gl.bindTexture(gl.TEXTURE_2D, colormapTex);
@@ -901,6 +960,7 @@ isLight,
 layerCfg.isSecondary
 ],
 opacity: layerCfg.opacity,
+material: layerCfg.material,
 isFilled: layerCfg.style === 'surface' || layerCfg.style === 'surface-wire'
 };
 if (layerCfg.opacity < 0.99 || layerCfg.material === 'glass') {
@@ -935,6 +995,7 @@ if (translucentSurfaces.length > 1) {
 translucentSurfaces.sort((a, b) => b.opacity - a.opacity);
 }
 for (const entry of translucentSurfaces) {
+if (entry.material === 'glass') this._captureSceneTex();
 this._drawSurfaceMesh(...entry.args, true);
 }
 

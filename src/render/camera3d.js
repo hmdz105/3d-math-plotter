@@ -92,30 +92,49 @@ this.targetLook = [0, 0, 0];
 
 this.povMode = false;
 this.povBall = null;
+this.povStabilized = true;
 this.povEye = [0, 0, 2];
 this.povDir = [0.25, 0.25, -0.935];
 this.povYawOffset = 0;
 this.povPitchOffset = 0;
 this.povFov = (68 * Math.PI) / 180;
 this.povNear = 0.02;
+
+this.freeMode = false;
+this.freeEye = [10, 10, 8];
+this.freeYaw = -Math.PI * 0.75;
+this.freePitch = -0.5;
+this.freeVel = [0, 0, 0];
+this.freeFov = (56 * Math.PI) / 180;
+this.freeNear = 0.03;
 }
 
 enterBallPov(ball) {
 if (!ball) return;
+this.freeMode = false;
 this.povMode = true;
 this.povBall = ball;
 this.povYawOffset = 0;
 this.povPitchOffset = 0;
 const r = ball.r || 0.11;
 this.povEye = [ball.x, ball.y, ball.z + r * 0.35];
+if (this.povStabilized) {
+// Steady horizon-locked direction angled slightly downward into the surface
+const len = Math.hypot(0.65, 0.65, -0.39);
+this.povDir = [0.65 / len, 0.65 / len, -0.39 / len];
+} else {
 const spd = Math.hypot(ball.vx || 0, ball.vy || 0, ball.vz || 0);
 if (spd > 0.25) {
 this.povDir = [ball.vx / spd, ball.vy / spd, ball.vz / spd];
 } else {
-// Look slightly forward and downward into the 3D surface as the ball drops
 const len = Math.hypot(0.35, 0.35, -0.87);
 this.povDir = [0.35 / len, 0.35 / len, -0.87 / len];
 }
+}
+}
+
+setPovStabilized(enabled) {
+this.povStabilized = Boolean(enabled);
 }
 
 exitBallPov() {
@@ -126,6 +145,59 @@ this.povYawOffset = 0;
 this.povPitchOffset = 0;
 }
 
+enterFreeCam() {
+const basis = this.getBasis();
+this.povMode = false;
+this.povBall = null;
+this.freeMode = true;
+this.freeEye = [basis.eye[0], basis.eye[1], basis.eye[2]];
+this.freeYaw = Math.atan2(basis.forward[1], basis.forward[0]);
+this.freePitch = Math.asin(Math.max(-0.98, Math.min(0.98, basis.forward[2])));
+this.freeVel = [0, 0, 0];
+}
+
+exitFreeCam() {
+if (!this.freeMode) return;
+this.freeMode = false;
+this.freeVel = [0, 0, 0];
+}
+
+_getFreeForward() {
+const cp = Math.cos(this.freePitch);
+return [cp * Math.cos(this.freeYaw), cp * Math.sin(this.freeYaw), Math.sin(this.freePitch)];
+}
+
+moveFreeCam(dt, input = {}) {
+if (!this.freeMode) return;
+const clampedDt = Math.min(dt, 0.05);
+const basis = this.getBasis();
+const moveFwd = (input.forward ? 1 : 0) - (input.back ? 1 : 0);
+const moveRight = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+const moveUp = (input.up ? 1 : 0) - (input.down ? 1 : 0);
+
+let ax = basis.forward[0] * moveFwd + basis.right[0] * moveRight;
+let ay = basis.forward[1] * moveFwd + basis.right[1] * moveRight;
+let az = basis.forward[2] * moveFwd + basis.right[2] * moveRight + moveUp;
+const len = Math.hypot(ax, ay, az);
+const speed = input.fast ? 11.0 : 5.5;
+if (len > 1e-6) {
+ax = (ax / len) * speed;
+ay = (ay / len) * speed;
+az = (az / len) * speed;
+} else {
+ax = 0; ay = 0; az = 0;
+}
+
+const k = 1 - Math.exp(-10 * clampedDt);
+this.freeVel[0] += (ax - this.freeVel[0]) * k;
+this.freeVel[1] += (ay - this.freeVel[1]) * k;
+this.freeVel[2] += (az - this.freeVel[2]) * k;
+
+this.freeEye[0] += this.freeVel[0] * clampedDt;
+this.freeEye[1] += this.freeVel[1] * clampedDt;
+this.freeEye[2] += this.freeVel[2] * clampedDt;
+}
+
 updateBallPov(dt, ball) {
 if (!this.povMode || !ball) return;
 this.povBall = ball;
@@ -133,10 +205,14 @@ const r = ball.r || 0.11;
 const tx = ball.x;
 const ty = ball.y;
 const tz = ball.z + r * 0.35;
-const posK = 1 - Math.exp(-26 * Math.min(dt, 0.05));
+// Stabilizer uses heavier damping to eliminate bounce/collision micro-shakes and keeps heading locked in one direction
+const posRate = this.povStabilized ? 8.5 : 26;
+const posK = 1 - Math.exp(-posRate * Math.min(dt, 0.05));
 this.povEye[0] += (tx - this.povEye[0]) * posK;
 this.povEye[1] += (ty - this.povEye[1]) * posK;
 this.povEye[2] += (tz - this.povEye[2]) * posK;
+
+if (this.povStabilized) return;
 
 const vx = ball.vx || 0;
 const vy = ball.vy || 0;
@@ -144,7 +220,6 @@ const vz = ball.vz || 0;
 const horiz = Math.hypot(vx, vy);
 const spd = Math.hypot(vx, vy, vz);
 if (spd > 0.18) {
-// While falling fast, look downward toward the approaching surface; while rolling, look smoothly ahead
 const dz = vz < -1.2 && horiz < 0.8 ? vz : vz * 0.65 - 0.18 * Math.min(1, horiz);
 const len = Math.hypot(vx, vy, dz) || 1;
 const dx = vx / len;
@@ -172,6 +247,7 @@ return [cp * Math.cos(yaw), cp * Math.sin(yaw), Math.sin(pitch)];
 
 setPreset(name) {
 this.exitBallPov();
+this.exitFreeCam();
 if (name === 'iso' || name === 'reset') {
 this.targetTheta = Math.PI * 0.25;
 this.targetPhi = 1.02;
@@ -191,6 +267,11 @@ this.targetLook = [0, 0, 0];
 }
 
 orbit(dTheta, dPhi) {
+if (this.freeMode) {
+this.freeYaw += dTheta;
+this.freePitch = Math.max(-1.42, Math.min(1.42, this.freePitch - dPhi));
+return;
+}
 if (this.povMode) {
 this.povYawOffset += dTheta;
 this.povPitchOffset = Math.max(-1.2, Math.min(1.2, this.povPitchOffset - dPhi));
@@ -201,11 +282,27 @@ this.targetPhi = Math.max(0.03, Math.min(Math.PI - 0.03, this.targetPhi + dPhi))
 }
 
 zoom(factor) {
+if (this.freeMode) {
+const fwd = this._getFreeForward();
+const step = (1 - factor) * 6.5;
+this.freeEye[0] += fwd[0] * step;
+this.freeEye[1] += fwd[1] * step;
+this.freeEye[2] += fwd[2] * step;
+return;
+}
 if (this.povMode) return;
 this.targetRadius = Math.max(3.5, Math.min(60, this.targetRadius * factor));
 }
 
 pan(dx, dy) {
+if (this.freeMode) {
+const basis = this.getBasis();
+const scale = 0.014;
+for (let i = 0; i < 3; i++) {
+this.freeEye[i] += (-basis.right[i] * dx + basis.up[i] * dy) * scale;
+}
+return;
+}
 if (this.povMode) return;
 const basis = this.getBasis();
 const scale = this.radius * 0.0014;
@@ -215,7 +312,7 @@ this.targetLook[i] += (-basis.right[i] * dx + basis.up[i] * dy) * scale;
 }
 
 update(dt, autoSpin) {
-if (this.povMode) return;
+if (this.povMode || this.freeMode) return;
 if (autoSpin) this.targetTheta += dt * 0.35;
 const k = 1 - Math.exp(-12 * Math.min(dt, 0.05));
 this.theta += (this.targetTheta - this.theta) * k;
@@ -227,6 +324,9 @@ this.target[i] += (this.targetLook[i] - this.target[i]) * k;
 }
 
 getEye() {
+if (this.freeMode) {
+return [this.freeEye[0], this.freeEye[1], this.freeEye[2]];
+}
 if (this.povMode) {
 return [this.povEye[0], this.povEye[1], this.povEye[2]];
 }
@@ -242,7 +342,9 @@ getBasis() {
 const eye = this.getEye();
 const upWorld = [0, 0, 1];
 let fx, fy, fz;
-if (this.povMode) {
+if (this.freeMode) {
+[fx, fy, fz] = this._getFreeForward();
+} else if (this.povMode) {
 [fx, fy, fz] = this._getPovForward();
 } else {
 fx = this.target[0] - eye[0];
@@ -276,6 +378,14 @@ up: [ux, uy, uz]
 
 getMatrices(aspect) {
 const eye = this.getEye();
+if (this.freeMode) {
+const fwd = this._getFreeForward();
+const lookTarget = [eye[0] + fwd[0], eye[1] + fwd[1], eye[2] + fwd[2]];
+const proj = Mat4.perspective(this.freeFov, aspect, this.freeNear, this.far);
+const view = Mat4.lookAt(eye, lookTarget, [0, 0, 1]);
+const mvp = Mat4.multiply(proj, view);
+return { eye, proj, view, mvp };
+}
 if (this.povMode) {
 const fwd = this._getPovForward();
 const lookTarget = [eye[0] + fwd[0], eye[1] + fwd[1], eye[2] + fwd[2]];

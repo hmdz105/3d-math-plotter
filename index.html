@@ -3,7 +3,7 @@
 <head>
  <meta charset="UTF-8" />
  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
- <title>3D Math Plotter (ver. 2.10) — By @hmdz (aka Hamed.Z)</title>
+ <title>3D Math Plotter (ver. 2.11) — By @hmdz (aka Hamed.Z)</title>
   <link rel="stylesheet" href="./styles/main.css" />
 </head>
 <body>
@@ -16,7 +16,7 @@
  <div class="brand">
  <div class="brand-icon">3D</div>
  <div>
- <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.10)</span></div>
+ <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.11)</span></div>
  <div class="brand-sub">By @hmdz (aka Hamed.Z)</div>
  </div>
  </div>
@@ -652,6 +652,18 @@
  <span id="nextBallLabel">Next Ball</span>
  </button>
 
+ <button type="button" id="povStabilizerBtn" class="vp-tool-btn active" title="Lock camera heading in one steady direction without shakes" style="display:none;">
+ <span id="povStabilizerLabel">Stabilizer: ON</span>
+ </button>
+
+ <button type="button" id="freeCamBtn" class="vp-tool-btn has-tooltip" data-tooltip="Handheld free-floating camera! Drag to look around, WASD + Q/E or scroll to roam (F)" aria-label="Free Cam: Handheld free-floating camera (Shortcut: F)">
+ <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+ <polygon points="23 7 16 12 23 17 23 7" />
+ <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+ </svg>
+ <span id="freeCamLabel"><span class="shortcut-key">F</span>ree Cam</span>
+ </button>
+
  <button type="button" id="clearBallsBtn" class="vp-tool-btn" title="Clear all balls" style="display:none;">
  <span id="clearBallsLabel">Clear (0)</span>
  </button>
@@ -676,7 +688,7 @@
  <button type="button" id="vpStepFwdBtn" class="anim-btn" title="Step Forward 0.1s (→)">Step »</button>
  </div>
  <div class="kbd-hint-pill">
- <kbd>Space</kbd> Play/Pause · <kbd>←</kbd>/<kbd>→</kbd> Step · <kbd>I</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>R</kbd> <kbd>A</kbd> View · <kbd>P</kbd> Probe · <kbd>B</kbd> Drop balls! · <kbd>V</kbd> Ball POV
+ <kbd>Space</kbd> Play/Pause · <kbd>←</kbd>/<kbd>→</kbd> Step · <kbd>I</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>R</kbd> <kbd>A</kbd> View · <kbd>P</kbd> Probe · <kbd>B</kbd> Drop balls! · <kbd>V</kbd> Ball POV · <kbd>F</kbd> Free Cam
  </div>
  </div>
 

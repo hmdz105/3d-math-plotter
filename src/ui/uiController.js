@@ -849,6 +849,7 @@ if (v === 'auto') {
 this.store.set({ autoSpin: !this.store.get('autoSpin') });
 } else {
 if (this.camera.povMode) this.anim.exitBallPov();
+if (this.camera.freeMode) this.anim.exitFreeCam();
 this.camera.setPreset(v);
 }
 });
@@ -900,8 +901,12 @@ const ballPovBtn = document.getElementById('ballPovBtn');
 const ballPovLabel = document.getElementById('ballPovLabel');
 const nextBallBtn = document.getElementById('nextBallBtn');
 const nextBallLabel = document.getElementById('nextBallLabel');
+const povStabilizerBtn = document.getElementById('povStabilizerBtn');
+const povStabilizerLabel = document.getElementById('povStabilizerLabel');
+const freeCamBtn = document.getElementById('freeCamBtn');
+const freeCamLabel = document.getElementById('freeCamLabel');
 
-const syncPovUI = ({ active, index, total }) => {
+const syncPovUI = ({ active, index, total, stabilized = true }) => {
 if (ballPovBtn) ballPovBtn.classList.toggle('active', Boolean(active));
 if (ballPovLabel) {
 ballPovLabel.innerHTML = active
@@ -910,13 +915,29 @@ ballPovLabel.innerHTML = active
 }
 if (nextBallBtn) nextBallBtn.style.display = active && total > 1 ? 'inline-flex' : 'none';
 if (nextBallLabel && active) nextBallLabel.textContent = `Ball #${index}/${total} »`;
+if (povStabilizerBtn) {
+povStabilizerBtn.style.display = active ? 'inline-flex' : 'none';
+povStabilizerBtn.classList.toggle('active', Boolean(stabilized));
+}
+if (povStabilizerLabel) {
+povStabilizerLabel.textContent = stabilized ? 'Stabilizer: ON' : 'Stabilizer: OFF';
+}
+};
+
+const syncFreeCamUI = ({ active }) => {
+if (freeCamBtn) freeCamBtn.classList.toggle('active', Boolean(active));
+if (freeCamLabel) {
+freeCamLabel.innerHTML = active
+? 'Exit <span class="shortcut-key">F</span>ree'
+: '<span class="shortcut-key">F</span>ree Cam';
+}
 };
 
 if (ballPovBtn) {
 ballPovBtn.addEventListener('click', () => {
 const entered = this.anim.toggleBallPov();
 if (entered) {
-this.showToast('Ball POV active — drag to look around, Esc or V to exit');
+this.showToast('Ball POV active (Stabilizer ON) — drag to aim, Esc or V to exit');
 }
 });
 }
@@ -925,8 +946,24 @@ nextBallBtn.addEventListener('click', () => {
 this.anim.nextPovBall();
 });
 }
+if (povStabilizerBtn) {
+povStabilizerBtn.addEventListener('click', () => {
+const on = this.anim.togglePovStabilized();
+this.showToast(on ? 'Stabilizer ON — steady locked heading' : 'Stabilizer OFF — follows ball velocity');
+});
+}
+if (freeCamBtn) {
+freeCamBtn.addEventListener('click', () => {
+const entered = this.anim.toggleFreeCam();
+if (entered) {
+this.showToast('Free Cam active — drag to look, WASD + Q/E or scroll to roam (F/Esc to exit)');
+}
+});
+}
 this.bus.on('pov:change', (info) => syncPovUI(info));
-syncPovUI({ active: false, index: 0, total: 0 });
+this.bus.on('free:change', (info) => syncFreeCamUI(info));
+syncPovUI({ active: false, index: 0, total: 0, stabilized: true });
+syncFreeCamUI({ active: false });
 
 const ballCountSlider = document.getElementById('ballCountSlider');
 const ballCountValLabel = document.getElementById('ballCountValLabel');

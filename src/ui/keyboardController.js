@@ -7,6 +7,25 @@ this.anim = anim;
 this.camera = camera;
 this.ui = ui;
 window.addEventListener('keydown', (e) => this.onKeyDown(e), true);
+window.addEventListener('keyup', (e) => this.onKeyUp(e), true);
+window.addEventListener('blur', () => {
+if (this.anim.freeMoveKeys) {
+Object.keys(this.anim.freeMoveKeys).forEach((k) => { this.anim.freeMoveKeys[k] = false; });
+}
+});
+}
+
+onKeyUp(e) {
+const keys = this.anim.freeMoveKeys;
+if (!keys) return;
+const key = e.key.toLowerCase();
+if (key === 'w' || e.code === 'ArrowUp') keys.forward = false;
+if (key === 's' || e.code === 'ArrowDown') keys.back = false;
+if (key === 'a') keys.left = false;
+if (key === 'd') keys.right = false;
+if (key === 'e') keys.up = false;
+if (key === 'q') keys.down = false;
+if (e.key === 'Shift') keys.fast = false;
 }
 
 static shouldIgnoreTarget(target) {
@@ -55,17 +74,36 @@ this.pulse(document.getElementById('vpStepFwdBtn'));
 return;
 }
 
-if (e.code === 'Escape' && this.camera.povMode) {
+if (e.code === 'Escape') {
+if (this.camera.povMode) {
 e.preventDefault();
 this.anim.exitBallPov();
 return;
 }
+if (this.camera.freeMode) {
+e.preventDefault();
+this.anim.exitFreeCam();
+return;
+}
+}
 
 const key = e.key.toLowerCase();
+if (this.camera.freeMode) {
+const keys = this.anim.freeMoveKeys || (this.anim.freeMoveKeys = {});
+if (key === 'w' || e.code === 'ArrowUp') { e.preventDefault(); keys.forward = true; return; }
+if (key === 's' || e.code === 'ArrowDown') { e.preventDefault(); keys.back = true; return; }
+if (key === 'a') { e.preventDefault(); keys.left = true; return; }
+if (key === 'd') { e.preventDefault(); keys.right = true; return; }
+if (key === 'e') { e.preventDefault(); keys.up = true; return; }
+if (key === 'q') { e.preventDefault(); keys.down = true; return; }
+if (e.key === 'Shift') { keys.fast = true; return; }
+}
+
 const viewMap = { i: 'iso', t: 'top', s: 'side', r: 'reset' };
 if (viewMap[key]) {
 e.preventDefault();
 if (this.camera.povMode) this.anim.exitBallPov();
+if (this.camera.freeMode) this.anim.exitFreeCam();
 this.camera.setPreset(viewMap[key]);
 this.pulse(document.querySelector(`#cameraToolbar .cam-btn[data-view="${viewMap[key]}"]`));
 return;
@@ -92,6 +130,12 @@ if (key === 'v') {
 e.preventDefault();
 this.anim.toggleBallPov();
 this.pulse(document.getElementById('ballPovBtn'));
+return;
+}
+if (key === 'f') {
+e.preventDefault();
+this.anim.toggleFreeCam();
+this.pulse(document.getElementById('freeCamBtn'));
 }
 }
 }

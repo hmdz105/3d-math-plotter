@@ -72,6 +72,7 @@ this.bus.emit('balls:change', { count: 0 });
 
 enterBallPov() {
 if (!this.balls) return false;
+if (this.camera.freeMode) this.exitFreeCam();
 if (this.balls.count === 0) {
 this.pourBalls();
 }
@@ -81,14 +82,14 @@ if (!list || list.length === 0) return false;
 const idx = list.length - 1;
 this.povBall = list[idx];
 this.camera.enterBallPov(this.povBall);
-this.bus.emit('pov:change', { active: true, index: idx + 1, total: list.length });
+this.bus.emit('pov:change', { active: true, index: idx + 1, total: list.length, stabilized: this.camera.povStabilized });
 return true;
 }
 
 exitBallPov() {
 this.povBall = null;
 this.camera.exitBallPov();
-this.bus.emit('pov:change', { active: false, index: 0, total: this.balls ? this.balls.count : 0 });
+this.bus.emit('pov:change', { active: false, index: 0, total: this.balls ? this.balls.count : 0, stabilized: this.camera.povStabilized });
 }
 
 toggleBallPov() {
@@ -97,6 +98,19 @@ this.exitBallPov();
 return false;
 }
 return this.enterBallPov();
+}
+
+togglePovStabilized() {
+this.camera.setPovStabilized(!this.camera.povStabilized);
+const list = this.balls ? this.balls.balls : [];
+const idx = list.indexOf(this.povBall);
+this.bus.emit('pov:change', {
+active: this.camera.povMode,
+index: idx === -1 ? 0 : idx + 1,
+total: list.length,
+stabilized: this.camera.povStabilized
+});
+return this.camera.povStabilized;
 }
 
 nextPovBall() {
@@ -109,8 +123,30 @@ const curIdx = list.indexOf(this.povBall);
 const nextIdx = curIdx === -1 ? 0 : (curIdx + 1) % list.length;
 this.povBall = list[nextIdx];
 this.camera.enterBallPov(this.povBall);
-this.bus.emit('pov:change', { active: true, index: nextIdx + 1, total: list.length });
+this.bus.emit('pov:change', { active: true, index: nextIdx + 1, total: list.length, stabilized: this.camera.povStabilized });
 return true;
+}
+
+enterFreeCam() {
+if (this.camera.povMode) this.exitBallPov();
+this.freeMoveKeys = { forward: false, back: false, left: false, right: false, up: false, down: false, fast: false };
+this.camera.enterFreeCam();
+this.bus.emit('free:change', { active: true });
+return true;
+}
+
+exitFreeCam() {
+this.freeMoveKeys = { forward: false, back: false, left: false, right: false, up: false, down: false, fast: false };
+this.camera.exitFreeCam();
+this.bus.emit('free:change', { active: false });
+}
+
+toggleFreeCam() {
+if (this.camera.freeMode) {
+this.exitFreeCam();
+return false;
+}
+return this.enterFreeCam();
 }
 
 stepTime(dir) {
@@ -197,10 +233,12 @@ if (idx === -1) {
 idx = list.length - 1;
 this.povBall = list[idx];
 this.camera.enterBallPov(this.povBall);
-this.bus.emit('pov:change', { active: true, index: idx + 1, total: list.length });
+this.bus.emit('pov:change', { active: true, index: idx + 1, total: list.length, stabilized: this.camera.povStabilized });
 }
 this.camera.updateBallPov(dt, this.povBall);
 }
+} else if (this.camera.freeMode) {
+this.camera.moveFreeCam(dt, this.freeMoveKeys);
 }
 
 const aspect = this.renderer.width / Math.max(1, this.renderer.height);

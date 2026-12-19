@@ -1,6 +1,6 @@
 {
   "name": "3d-math-plotter",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "description": "Offline-capable 3D scalar & vector field WebGL visualizer — modular ES modules with single-file offline bundle output.",
   "type": "module",
   "private": true,

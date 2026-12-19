@@ -100,3 +100,49 @@ test('Camera3D Ball POV mode tracks a falling ball, supports free-look, and exit
   assert.equal(cam.povMode, false);
   assert.equal(cam.povBall, null);
 });
+
+test('Camera3D Ball POV stabilizer keeps view direction locked steady despite sudden ball velocity reversals', () => {
+  const cam = new Camera3D();
+  const ball = { x: 0, y: 0, z: 2.0, vx: 3.0, vy: 0, vz: -2.0, r: 0.11 };
+  cam.setPovStabilized(true);
+  cam.enterBallPov(ball);
+  const initialForward = cam.getBasis().forward;
+
+  // Abruptly reverse ball velocity (simulating bounce/collision)
+  ball.vx = -4.5;
+  ball.vy = 2.5;
+  ball.vz = 1.8;
+  cam.updateBallPov(0.05, ball);
+  const afterBounceForward = cam.getBasis().forward;
+
+  for (let i = 0; i < 3; i++) {
+    assert.ok(Math.abs(afterBounceForward[i] - initialForward[i]) < 1e-6);
+  }
+});
+
+test('Camera3D Free Floating Camera roams smoothly with WASD/QE, look-around, scroll dolly, and exits cleanly', () => {
+  const cam = new Camera3D();
+  const startEye = cam.getEye();
+  cam.enterFreeCam();
+  assert.equal(cam.freeMode, true);
+  assert.deepEqual(cam.getEye(), startEye);
+
+  // Move forward and upward
+  cam.moveFreeCam(0.05, { forward: true, up: true });
+  const movedEye = cam.getEye();
+  assert.notDeepEqual(movedEye, startEye);
+
+  // Look around and dolly with scroll
+  const prevYaw = cam.freeYaw;
+  cam.orbit(0.3, -0.15);
+  assert.equal(cam.freeYaw, prevYaw + 0.3);
+  const beforeDolly = cam.getEye();
+  cam.zoom(0.9);
+  assert.notDeepEqual(cam.getEye(), beforeDolly);
+
+  const { mvp } = cam.getMatrices(16 / 9);
+  for (const v of mvp) assert.equal(Number.isFinite(v), true);
+
+  cam.setPreset('iso');
+  assert.equal(cam.freeMode, false);
+});

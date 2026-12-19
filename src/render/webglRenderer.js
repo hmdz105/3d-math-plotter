@@ -121,9 +121,17 @@ uniform float uIor;
 uniform float uThickness;
 uniform float uIsLight;
 uniform float uShowGrid;
+uniform sampler2D uHeightTex;
+uniform vec4 uSurfBounds;
 uniform int uBallCount;
 uniform vec4 uBallPosR[24];
 uniform vec3 uBallCol[24];
+uniform vec4 uBallQuat[24];
+
+vec3 qRotateInv(vec4 q, vec3 v) {
+  vec3 t = 2.0 * cross(-q.xyz, v);
+  return v + q.w * t + cross(-q.xyz, t);
+}
 
 vec3 sampleStudioEnv(vec3 d, float isLight, float sharpness) {
   vec3 dir = normalize(d);
@@ -165,27 +173,113 @@ vec3 sampleMirrorReflection(vec3 P, vec3 R, float isLight, float reflGain) {
   vec3 col = sampleStudioEnv(R, isLight, reflGain);
   float bestT = 1e6;
 
-  // Physically exact 3D ray-plane intersection with the coordinate grid at z = 0 ([-4, 4] x [-4, 4])
+  // Precompute 3D ray-plane intersection with the coordinate grid at z = 0 ([-4, 4] x [-4, 4])
+  float tGrid = 1e6;
+  float gridAlpha = 0.0;
   if (uShowGrid > 0.5 && abs(R.z) > 1e-4) {
-    float tGrid = -P.z / R.z;
-    if (tGrid > 0.004 && tGrid < bestT) {
-      vec2 gp = P.xy + R.xy * tGrid;
+    float tg = -P.z / R.z;
+    if (tg > 0.004) {
+      vec2 gp = P.xy + R.xy * tg;
       if (abs(gp.x) <= 4.02 && abs(gp.y) <= 4.02) {
         vec2 gCell = abs(fract((gp + 4.0) / 0.8 + 0.5) - 0.5) * 0.8;
-        float lineW = mix(0.025, 0.012, reflGain) * (1.0 + tGrid * 0.08);
+        float lineW = mix(0.025, 0.012, reflGain) * (1.0 + tg * 0.08);
         float lineMask = 1.0 - smoothstep(lineW * 0.5, lineW * 1.6, min(gCell.x, gCell.y));
-        float fade = exp(-tGrid * 0.06);
-        vec3 gridCol = isLight > 0.5 ? vec3(0.25, 0.32, 0.45) : vec3(0.62, 0.72, 0.88);
-        col = mix(col, gridCol, lineMask * fade * (isLight > 0.5 ? 0.55 : 0.48));
+        tGrid = tg;
+        gridAlpha = lineMask * exp(-tg * 0.06) * (isLight > 0.5 ? 0.55 : 0.48);
       }
     }
   }
 
-  // Physically exact 3D ray-sphere intersection along reflected ray P + t * R
+  // Physically exact 3D ray-heightfield march for bent-mirror self-reflection of the 3D surface
+  if (uSurfBounds.w > 0.001 && reflGain > 0.12) {
+    vec2 halfXY = uSurfBounds.xy;
+    bool hasPrev = false;
+    float prevT = 0.07;
+    float prevDiff = 0.0;
+    for (int i = 0; i < 28; i++) {
+      float u = float(i) / 27.0;
+      float t = 0.07 + u * u * 10.0;
+      vec3 q = P + t * R;
+      if (abs(q.x) > halfXY.x || abs(q.y) > halfXY.y) {
+        if (hasPrev) break;
+        continue;
+      }
+      vec2 uv = (q.xy + halfXY) / (2.0 * halfXY);
+      vec4 hs = texture2D(uHeightTex, uv);
+      if (hs.a < 0.015) {
+        hasPrev = false;
+        continue;
+      }
+      float surfZ = uSurfBounds.z + hs.r * uSurfBounds.w;
+      float d = q.z - surfZ;
+      if (!hasPrev) {
+        if (abs(d) > 0.018) {
+          prevT = t;
+          prevDiff = d;
+          hasPrev = true;
+        }
+      } else if (prevDiff * d <= 0.0) {
+        float lo = prevT;
+        float hi = t;
+        for (int k = 0; k < 5; k++) {
+          float mid = 0.5 * (lo + hi);
+          vec3 qm = P + mid * R;
+          vec2 uvm = clamp((qm.xy + halfXY) / (2.0 * halfXY), vec2(0.001), vec2(0.999));
+          float zm = uSurfBounds.z + texture2D(uHeightTex, uvm).r * uSurfBounds.w;
+          if ((qm.z - zm) * prevDiff > 0.0) lo = mid;
+          else hi = mid;
+        }
+        float tHit = 0.5 * (lo + hi);
+        if (tHit < bestT) {
+          vec3 hitP = P + tHit * R;
+          vec2 hitUV = clamp((hitP.xy + halfXY) / (2.0 * halfXY), vec2(0.001), vec2(0.999));
+          vec4 hsHit = texture2D(uHeightTex, hitUV);
+          if (hsHit.a >= 0.015) {
+            bestT = tHit;
+            vec2 nxy = hsHit.gb * 2.0 - 1.0;
+            float nz = sqrt(max(0.0, 1.0 - dot(nxy, nxy)));
+            vec3 hitN = normalize(vec3(nxy, nz));
+            if (dot(hitN, -R) < 0.0) hitN = -hitN;
+            vec3 hitBase = texture2D(uColormap, vec2(clamp((hsHit.a - 0.02) / 0.98, 0.0, 1.0), 0.5)).rgb;
+            vec3 L1 = normalize(vec3(0.55, 0.45, 0.85));
+            vec3 L2 = normalize(vec3(-0.60, -0.45, 0.72));
+            vec3 L3 = normalize(vec3(0.55, -0.45, -0.85));
+            vec3 L4 = normalize(vec3(-0.60, 0.45, -0.72));
+            float dSurf = min(
+              max(dot(hitN, L1), 0.0) * 0.78 +
+              max(dot(hitN, L2), 0.0) * 0.42 +
+              max(dot(hitN, L3), 0.0) * 0.78 +
+              max(dot(hitN, L4), 0.0) * 0.42,
+              1.15
+            );
+            vec3 V2 = -R;
+            float sSurf = min(
+              pow(max(dot(hitN, normalize(L1 + V2)), 0.0), 64.0) * 0.65 +
+              pow(max(dot(hitN, normalize(L2 + V2)), 0.0), 64.0) * 0.38 +
+              pow(max(dot(hitN, normalize(L3 + V2)), 0.0), 64.0) * 0.60,
+              1.0
+            ) * uLightStrength;
+            vec3 shadedSelf = hitBase * mix(1.0, 0.26 + 0.74 * dSurf, uLightStrength) + vec3(sSurf);
+            // 2nd-bounce studio reflection when reflecting a glossy/mirror surface in itself
+            vec3 env2 = sampleStudioEnv(reflect(R, hitN), isLight, reflGain) * 0.88;
+            float selfMirror = pow(reflGain, 3.2);
+            col = mix(shadedSelf, env2 + vec3(sSurf * 0.6), selfMirror * 0.85);
+          }
+        }
+        break;
+      } else {
+        prevT = t;
+        prevDiff = d;
+      }
+    }
+  }
+
+  // Physically exact 3D ray-sphere intersection along reflected ray P + t * R (with rotating checkerboard)
   if (uBallCount > 0) {
     bool hitBall = false;
     vec3 hitCol = vec3(0.0);
     vec3 hitN = vec3(0.0, 0.0, 1.0);
+    vec4 hitQuat = vec4(0.0, 0.0, 0.0, 1.0);
     for (int i = 0; i < 24; i++) {
       if (i >= uBallCount) break;
       vec4 b = uBallPosR[i];
@@ -199,11 +293,23 @@ vec3 sampleMirrorReflection(vec3 P, vec3 R, float isLight, float reflGain) {
           bestT = tHit;
           hitCol = uBallCol[i];
           hitN = normalize((P + tHit * R) - b.xyz);
+          hitQuat = uBallQuat[i];
           hitBall = true;
         }
       }
     }
     if (hitBall) {
+      // Exact rotating ball checkerboard matching sphereProg
+      vec3 pLocal = normalize(qRotateInv(hitQuat, hitN));
+      float lon = atan(pLocal.y, (abs(pLocal.x) < 1e-5 && abs(pLocal.y) < 1e-5) ? 1e-5 : pLocal.x);
+      float lat = asin(clamp(pLocal.z, -1.0, 1.0));
+      float cu = floor((lon / 3.14159265 + 1.0) * 4.0);
+      float cv = floor((lat / 1.57079633 + 1.0) * 2.0);
+      float checker = mod(cu + cv, 2.0);
+      float luma = dot(hitCol, vec3(0.299, 0.587, 0.114));
+      vec3 altCol = luma > 0.72 ? vec3(0.10, 0.13, 0.20) : vec3(0.96, 0.97, 0.99);
+      vec3 ballSurfCol = mix(hitCol, altCol, checker);
+
       vec3 L1 = normalize(vec3(0.55, 0.45, 0.85));
       vec3 L2 = normalize(vec3(-0.60, -0.45, 0.72));
       vec3 L3 = normalize(vec3(0.55, -0.45, -0.85));
@@ -223,8 +329,14 @@ vec3 sampleMirrorReflection(vec3 P, vec3 R, float isLight, float reflGain) {
         0.95
       );
       float rimBall = pow(1.0 - max(dot(hitN, Vb), 0.0), 2.5) * 0.22;
-      col = clamp(hitCol * (0.28 + 0.72 * dBall) + vec3(sBall) + hitCol * rimBall, 0.0, 1.0);
+      col = clamp(ballSurfCol * (0.28 + 0.72 * dBall) + vec3(sBall) + ballSurfCol * rimBall, 0.0, 1.0);
     }
+  }
+
+  // Composite reflected grid lines only when closer than any reflected surface/ball hit
+  if (gridAlpha > 0.001 && tGrid < bestT) {
+    vec3 gridCol = isLight > 0.5 ? vec3(0.25, 0.32, 0.45) : vec3(0.62, 0.72, 0.88);
+    col = mix(col, gridCol, gridAlpha);
   }
   return col;
 }
@@ -545,9 +657,12 @@ uIor: gl.getUniformLocation(this.surfaceProg, 'uIor'),
 uThickness: gl.getUniformLocation(this.surfaceProg, 'uThickness'),
 uIsLight: gl.getUniformLocation(this.surfaceProg, 'uIsLight'),
 uShowGrid: gl.getUniformLocation(this.surfaceProg, 'uShowGrid'),
+uHeightTex: gl.getUniformLocation(this.surfaceProg, 'uHeightTex'),
+uSurfBounds: gl.getUniformLocation(this.surfaceProg, 'uSurfBounds'),
 uBallCount: gl.getUniformLocation(this.surfaceProg, 'uBallCount'),
 uBallPosR: gl.getUniformLocation(this.surfaceProg, 'uBallPosR'),
-uBallCol: gl.getUniformLocation(this.surfaceProg, 'uBallCol')
+uBallCol: gl.getUniformLocation(this.surfaceProg, 'uBallCol'),
+uBallQuat: gl.getUniformLocation(this.surfaceProg, 'uBallQuat')
 },
 pt: {
 aPos: gl.getAttribLocation(this.pointProg, 'aPos'),
@@ -720,6 +835,56 @@ gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, s.wireIndices.subarray(0, s.wireCount), g
 if (s.coarseWireIndices && bufs.coarseWireIdxBuf) {
 gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufs.coarseWireIdxBuf);
 gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, s.coarseWireIndices.subarray(0, s.coarseWireCount), gl.DYNAMIC_DRAW);
+}
+
+// Pack top-surface heightfield (R=zNorm, G=nx, B=ny, A=vHeight/valid) for 3D ray-traced self-reflection
+if (s.res >= 1 && s.validMask && s.bounds) {
+const cols = s.res + 1;
+const count = cols * cols;
+let zMin = Infinity;
+let zMax = -Infinity;
+for (let idx = 0; idx < count; idx++) {
+if (!s.validMask[idx]) continue;
+const z = s.positions[idx * 3 + 2];
+if (z < zMin) zMin = z;
+if (z > zMax) zMax = z;
+}
+if (zMin <= zMax) {
+zMin -= 0.05;
+zMax += 0.05;
+const zSpan = Math.max(0.1, zMax - zMin);
+const halfX = 0.5 * (s.bounds.spanX ?? (s.bounds.xMax - s.bounds.xMin)) * (s.worldScale || 1);
+const halfY = 0.5 * (s.bounds.spanY ?? (s.bounds.yMax - s.bounds.yMin)) * (s.worldScale || 1);
+if (!bufs.heightTex) bufs.heightTex = this._createColormapTexture();
+if (!bufs._heightTexData || bufs._heightTexData.length !== count * 4) {
+bufs._heightTexData = new Uint8Array(count * 4);
+}
+const data = bufs._heightTexData;
+for (let idx = 0; idx < count; idx++) {
+const o = idx * 4;
+if (!s.validMask[idx]) {
+data[o] = 0;
+data[o + 1] = 128;
+data[o + 2] = 128;
+data[o + 3] = 0;
+continue;
+}
+const zn = Math.max(0, Math.min(1, (s.positions[idx * 3 + 2] - zMin) / zSpan));
+const nx = Math.max(-1, Math.min(1, s.normals[idx * 3]));
+const ny = Math.max(-1, Math.min(1, s.normals[idx * 3 + 1]));
+const vh = Math.max(0, Math.min(1, s.heights[idx]));
+data[o] = Math.round(zn * 255);
+data[o + 1] = Math.round((nx * 0.5 + 0.5) * 255);
+data[o + 2] = Math.round((ny * 0.5 + 0.5) * 255);
+data[o + 3] = Math.round((0.02 + vh * 0.98) * 255);
+}
+gl.activeTexture(gl.TEXTURE2);
+gl.bindTexture(gl.TEXTURE_2D, bufs.heightTex);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, cols, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+bufs.heightBounds = [halfX, halfY, zMin, zSpan];
+} else {
+bufs.heightBounds = [4, 4, -1, 0];
+}
 }
 }
 
@@ -909,6 +1074,15 @@ gl.uniform1f(this.loc.surf.uIsLight, isLight ? 1.0 : 0.0);
 if (this.loc.surf.uShowGrid) {
 gl.uniform1f(this.loc.surf.uShowGrid, st.showGrid ? 1.0 : 0.0);
 }
+if (this.loc.surf.uSurfBounds) {
+const hb = bufs.heightBounds || [4, 4, -1, 0];
+gl.uniform4f(this.loc.surf.uSurfBounds, hb[0], hb[1], hb[2], hb[3]);
+}
+if (this.loc.surf.uHeightTex && bufs.heightTex) {
+gl.activeTexture(gl.TEXTURE2);
+gl.bindTexture(gl.TEXTURE_2D, bufs.heightTex);
+gl.uniform1i(this.loc.surf.uHeightTex, 2);
+}
 if (this.loc.surf.uBallCount) {
 const balls = (this.balls && this.balls.balls) ? this.balls.balls : null;
 const maxBalls = 24;
@@ -918,6 +1092,7 @@ if (count > 0 && this.loc.surf.uBallPosR && this.loc.surf.uBallCol) {
 if (!this._reflBallPosR) {
 this._reflBallPosR = new Float32Array(maxBalls * 4);
 this._reflBallCol = new Float32Array(maxBalls * 3);
+this._reflBallQuat = new Float32Array(maxBalls * 4);
 }
 const startIdx = balls.length - count;
 for (let i = 0; i < count; i++) {
@@ -931,9 +1106,17 @@ this._reflBallPosR[p4 + 3] = b.r;
 this._reflBallCol[c3] = b.color[0];
 this._reflBallCol[c3 + 1] = b.color[1];
 this._reflBallCol[c3 + 2] = b.color[2];
+const q = b.q;
+this._reflBallQuat[p4] = q ? q[0] : 0;
+this._reflBallQuat[p4 + 1] = q ? q[1] : 0;
+this._reflBallQuat[p4 + 2] = q ? q[2] : 0;
+this._reflBallQuat[p4 + 3] = q ? q[3] : 1;
 }
 gl.uniform4fv(this.loc.surf.uBallPosR, this._reflBallPosR);
 gl.uniform3fv(this.loc.surf.uBallCol, this._reflBallCol);
+if (this.loc.surf.uBallQuat) {
+gl.uniform4fv(this.loc.surf.uBallQuat, this._reflBallQuat);
+}
 }
 }
 if (this.loc.surf.uResolution) {

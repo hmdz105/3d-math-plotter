@@ -3,7 +3,7 @@
 <head>
  <meta charset="UTF-8" />
  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
- <title>3D Math Plotter (ver. 2.12) — By @hmdz (aka Hamed.Z)</title>
+ <title>3D Math Plotter (ver. 2.13) — By @hmdz (aka Hamed.Z)</title>
   <link rel="stylesheet" href="./styles/main.css" />
 </head>
 <body>
@@ -16,7 +16,7 @@
  <div class="brand">
  <div class="brand-icon">3D</div>
  <div>
- <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.12)</span></div>
+ <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.13)</span></div>
  <div class="brand-sub">By @hmdz (aka Hamed.Z)</div>
  </div>
  </div>
@@ -664,9 +664,18 @@
  <span id="freeCamLabel"><span class="shortcut-key">F</span>ree Cam</span>
  </button>
 
- <button type="button" id="freeLensBtn" class="vp-tool-btn" title="Switch Free Cam between Normal (50°) and Wide-Angle (82°) view" style="display:none;">
- <span id="freeLensLabel">View: Normal</span>
- </button>
+ <select id="freeFovSelect" class="vp-tool-select" title="Free Cam Viewing Angle (up to 360° Fisheye)" style="display:none;">
+ <option value="50">50° · Normal</option>
+ <option value="75">75° · Standard Wide</option>
+ <option value="90">90° · Wide</option>
+ <option value="110">110° · Super Wide</option>
+ <option value="125" selected>125° · Ultra-Wide</option>
+ <option value="150">150° · Fisheye</option>
+ <option value="180">180° · Hemisphere</option>
+ <option value="240">240° · Wrap Fisheye</option>
+ <option value="300">300° · Extreme Fisheye</option>
+ <option value="360">360° · Full World</option>
+ </select>
 
  <button type="button" id="clearBallsBtn" class="vp-tool-btn" title="Clear all balls" style="display:none;">
  <span id="clearBallsLabel">Clear (0)</span>

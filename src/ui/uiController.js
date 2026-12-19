@@ -905,8 +905,7 @@ const povStabilizerBtn = document.getElementById('povStabilizerBtn');
 const povStabilizerLabel = document.getElementById('povStabilizerLabel');
 const freeCamBtn = document.getElementById('freeCamBtn');
 const freeCamLabel = document.getElementById('freeCamLabel');
-const freeLensBtn = document.getElementById('freeLensBtn');
-const freeLensLabel = document.getElementById('freeLensLabel');
+const freeFovSelect = document.getElementById('freeFovSelect');
 
 const syncPovUI = ({ active, index, total, stabilized = true }) => {
 if (ballPovBtn) ballPovBtn.classList.toggle('active', Boolean(active));
@@ -926,19 +925,16 @@ povStabilizerLabel.textContent = stabilized ? 'Stabilizer: ON' : 'Stabilizer: OF
 }
 };
 
-const syncFreeCamUI = ({ active, lens = 'normal' }) => {
+const syncFreeCamUI = ({ active, fovDeg = 125 }) => {
 if (freeCamBtn) freeCamBtn.classList.toggle('active', Boolean(active));
 if (freeCamLabel) {
 freeCamLabel.innerHTML = active
 ? 'Exit <span class="shortcut-key">F</span>ree'
 : '<span class="shortcut-key">F</span>ree Cam';
 }
-if (freeLensBtn) {
-freeLensBtn.style.display = active ? 'inline-flex' : 'none';
-freeLensBtn.classList.toggle('active', lens === 'wide');
-}
-if (freeLensLabel) {
-freeLensLabel.textContent = lens === 'wide' ? 'View: Wide' : 'View: Normal';
+if (freeFovSelect) {
+freeFovSelect.style.display = active ? 'inline-block' : 'none';
+freeFovSelect.value = String(fovDeg);
 }
 };
 
@@ -965,20 +961,21 @@ if (freeCamBtn) {
 freeCamBtn.addEventListener('click', () => {
 const entered = this.anim.toggleFreeCam();
 if (entered) {
-this.showToast('Free Cam active — drag to look, WASD + Q/E or scroll to roam (F/Esc to exit)');
+this.showToast('Free Cam active (125°) — drag to look, WASD + Q/E or scroll to roam');
 }
 });
 }
-if (freeLensBtn) {
-freeLensBtn.addEventListener('click', () => {
-const mode = this.anim.toggleFreeLens();
-this.showToast(mode === 'wide' ? 'Free Cam: Wide-Angle view (82°)' : 'Free Cam: Normal view (50°)');
+if (freeFovSelect) {
+freeFovSelect.addEventListener('change', () => {
+const deg = parseInt(freeFovSelect.value, 10);
+const applied = this.anim.setFreeFovDeg(deg);
+this.showToast(`Free Cam viewing angle: ${applied}°${applied > 135 ? ' (Fisheye)' : ''}`);
 });
 }
 this.bus.on('pov:change', (info) => syncPovUI(info));
 this.bus.on('free:change', (info) => syncFreeCamUI(info));
 syncPovUI({ active: false, index: 0, total: 0, stabilized: true });
-syncFreeCamUI({ active: false, lens: 'normal' });
+syncFreeCamUI({ active: false, fovDeg: 125 });
 
 const ballCountSlider = document.getElementById('ballCountSlider');
 const ballCountValLabel = document.getElementById('ballCountValLabel');

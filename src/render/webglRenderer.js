@@ -70,12 +70,31 @@ return prog;
 
 initShaders() {
 const gl = this.gl;
+const fisheyeVs = `
+uniform mat4 uView;
+uniform float uFisheyeFov;
+uniform float uAspect;
+vec4 projectWorld(vec3 wp, mat4 mvp) {
+  if (uFisheyeFov <= 0.0) return mvp * vec4(wp, 1.0);
+  vec4 vp = uView * vec4(wp, 1.0);
+  float r = length(vp.xyz);
+  float theta = acos(clamp(-vp.z / max(r, 1e-5), -1.0, 1.0));
+  float rho = theta / (0.5 * uFisheyeFov);
+  float xyLen = length(vp.xy);
+  vec2 dir = xyLen > 1e-5 ? (vp.xy / xyLen) : vec2(0.0);
+  float nx = uAspect >= 1.0 ? (dir.x * rho / uAspect) : (dir.x * rho);
+  float ny = uAspect >= 1.0 ? (dir.y * rho) : (dir.y * rho * uAspect);
+  float nz = clamp((r - 0.03) / (200.0 - 0.03), 0.0, 1.0) * 2.0 - 1.0;
+  return vec4(nx, ny, nz, 1.0);
+}
+`;
 
 this.surfaceProg = this.createProgram(
 `attribute vec3 aPos;
 attribute vec3 aNormal;
 attribute float aHeight;
 uniform mat4 uMVP;
+${fisheyeVs}
 varying vec3 vPos;
 varying vec3 vNormal;
 varying float vHeight;
@@ -83,7 +102,7 @@ void main() {
 vPos = aPos;
 vNormal = aNormal;
 vHeight = aHeight;
-gl_Position = uMVP * vec4(aPos, 1.0);
+gl_Position = projectWorld(aPos, uMVP);
 }`,
 `precision highp float;
 varying vec3 vPos;
@@ -133,10 +152,11 @@ this.pointProg = this.createProgram(
 attribute float aHeight;
 uniform mat4 uMVP;
 uniform float uPointSize;
+${fisheyeVs}
 varying float vHeight;
 void main() {
 vHeight = aHeight;
-gl_Position = uMVP * vec4(aPos, 1.0);
+gl_Position = projectWorld(aPos, uMVP);
 gl_PointSize = uPointSize;
 }`,
 `precision mediump float;
@@ -154,8 +174,9 @@ gl_FragColor = vec4(col, uOpacity);
 this.flatProg = this.createProgram(
 `attribute vec3 aPos;
 uniform mat4 uMVP;
+${fisheyeVs}
 void main() {
-gl_Position = uMVP * vec4(aPos, 1.0);
+gl_Position = projectWorld(aPos, uMVP);
 }`,
 `precision mediump float;
 uniform vec4 uColor;
@@ -168,10 +189,11 @@ this.lineProg = this.createProgram(
 `attribute vec3 aPos;
 attribute vec4 aColor;
 uniform mat4 uMVP;
+${fisheyeVs}
 varying vec4 vColor;
 void main() {
 vColor = aColor;
-gl_Position = uMVP * vec4(aPos, 1.0);
+gl_Position = projectWorld(aPos, uMVP);
 }`,
 `precision mediump float;
 varying vec4 vColor;
@@ -184,10 +206,11 @@ this.colorWireProg = this.createProgram(
 `attribute vec3 aPos;
 attribute float aHeight;
 uniform mat4 uMVP;
+${fisheyeVs}
 varying float vHeight;
 void main() {
 vHeight = aHeight;
-gl_Position = uMVP * vec4(aPos, 1.0);
+gl_Position = projectWorld(aPos, uMVP);
 }`,
 `precision mediump float;
 varying float vHeight;
@@ -206,6 +229,7 @@ uniform mat4 uMVP;
 uniform mat3 uRot;
 uniform vec3 uCenter;
 uniform float uRadius;
+${fisheyeVs}
 varying vec3 vPos;
 varying vec3 vNormal;
 varying vec3 vLocalPos;
@@ -214,7 +238,7 @@ vec3 worldPos = uCenter + (uRot * aPos) * uRadius;
 vPos = worldPos;
 vNormal = uRot * aNormal;
 vLocalPos = aPos;
-gl_Position = uMVP * vec4(worldPos, 1.0);
+gl_Position = projectWorld(worldPos, uMVP);
 }`,
 `precision highp float;
 varying vec3 vPos;
@@ -262,12 +286,19 @@ gl_FragColor = vec4(col, 1.0);
 }`
 );
 
+const projLocs = (prog) => ({
+uMVP: gl.getUniformLocation(prog, 'uMVP'),
+uView: gl.getUniformLocation(prog, 'uView'),
+uFisheyeFov: gl.getUniformLocation(prog, 'uFisheyeFov'),
+uAspect: gl.getUniformLocation(prog, 'uAspect')
+});
+
 this.loc = {
 surf: {
 aPos: gl.getAttribLocation(this.surfaceProg, 'aPos'),
 aNormal: gl.getAttribLocation(this.surfaceProg, 'aNormal'),
 aHeight: gl.getAttribLocation(this.surfaceProg, 'aHeight'),
-uMVP: gl.getUniformLocation(this.surfaceProg, 'uMVP'),
+...projLocs(this.surfaceProg),
 uColormap: gl.getUniformLocation(this.surfaceProg, 'uColormap'),
 uEye: gl.getUniformLocation(this.surfaceProg, 'uEye'),
 uOpacity: gl.getUniformLocation(this.surfaceProg, 'uOpacity'),
@@ -276,32 +307,32 @@ uLightStrength: gl.getUniformLocation(this.surfaceProg, 'uLightStrength')
 pt: {
 aPos: gl.getAttribLocation(this.pointProg, 'aPos'),
 aHeight: gl.getAttribLocation(this.pointProg, 'aHeight'),
-uMVP: gl.getUniformLocation(this.pointProg, 'uMVP'),
+...projLocs(this.pointProg),
 uPointSize: gl.getUniformLocation(this.pointProg, 'uPointSize'),
 uColormap: gl.getUniformLocation(this.pointProg, 'uColormap'),
 uOpacity: gl.getUniformLocation(this.pointProg, 'uOpacity')
 },
 flat: {
 aPos: gl.getAttribLocation(this.flatProg, 'aPos'),
-uMVP: gl.getUniformLocation(this.flatProg, 'uMVP'),
+...projLocs(this.flatProg),
 uColor: gl.getUniformLocation(this.flatProg, 'uColor')
 },
 line: {
 aPos: gl.getAttribLocation(this.lineProg, 'aPos'),
 aColor: gl.getAttribLocation(this.lineProg, 'aColor'),
-uMVP: gl.getUniformLocation(this.lineProg, 'uMVP')
+...projLocs(this.lineProg)
 },
 colorWire: {
 aPos: gl.getAttribLocation(this.colorWireProg, 'aPos'),
 aHeight: gl.getAttribLocation(this.colorWireProg, 'aHeight'),
-uMVP: gl.getUniformLocation(this.colorWireProg, 'uMVP'),
+...projLocs(this.colorWireProg),
 uColormap: gl.getUniformLocation(this.colorWireProg, 'uColormap'),
 uOpacity: gl.getUniformLocation(this.colorWireProg, 'uOpacity')
 },
 sphere: {
 aPos: gl.getAttribLocation(this.sphereProg, 'aPos'),
 aNormal: gl.getAttribLocation(this.sphereProg, 'aNormal'),
-uMVP: gl.getUniformLocation(this.sphereProg, 'uMVP'),
+...projLocs(this.sphereProg),
 uRot: gl.getUniformLocation(this.sphereProg, 'uRot'),
 uCenter: gl.getUniformLocation(this.sphereProg, 'uCenter'),
 uRadius: gl.getUniformLocation(this.sphereProg, 'uRadius'),
@@ -309,6 +340,14 @@ uColor: gl.getUniformLocation(this.sphereProg, 'uColor'),
 uEye: gl.getUniformLocation(this.sphereProg, 'uEye')
 }
 };
+}
+
+_setProjUniforms(loc, mvp) {
+const gl = this.gl;
+gl.uniformMatrix4fv(loc.uMVP, false, mvp);
+if (loc.uView && this._curView) gl.uniformMatrix4fv(loc.uView, false, this._curView);
+if (loc.uFisheyeFov) gl.uniform1f(loc.uFisheyeFov, this._curFisheyeFov || 0);
+if (loc.uAspect) gl.uniform1f(loc.uAspect, this._curAspect || 1);
 }
 
 _createMeshBuffers() {
@@ -450,7 +489,7 @@ if (!v || (v.lineVertCount === 0 && v.triVertCount === 0)) return;
 const gl = this.gl;
 
 gl.useProgram(this.lineProg);
-gl.uniformMatrix4fv(this.loc.line.uMVP, false, mvp);
+this._setProjUniforms(this.loc.line, mvp);
 gl.enableVertexAttribArray(this.loc.line.aPos);
 gl.enableVertexAttribArray(this.loc.line.aColor);
 
@@ -546,7 +585,7 @@ const gl = this.gl;
 const isLight = this.store.get('theme') === 'light';
 
 gl.useProgram(this.flatProg);
-gl.uniformMatrix4fv(this.loc.flat.uMVP, false, mvp);
+this._setProjUniforms(this.loc.flat, mvp);
 gl.enableVertexAttribArray(this.loc.flat.aPos);
 
 const drawArray = (verts, mode, rgba) => {
@@ -584,7 +623,7 @@ if (disableDepthWrite) gl.depthMask(false);
 
 if ((style === 'surface' || style === 'surface-wire') && mesh.triCount > 0) {
 gl.useProgram(this.surfaceProg);
-gl.uniformMatrix4fv(this.loc.surf.uMVP, false, mvp);
+this._setProjUniforms(this.loc.surf, mvp);
 gl.uniform3fv(this.loc.surf.uEye, eye);
 gl.uniform1f(this.loc.surf.uOpacity, opacity);
 gl.uniform1f(this.loc.surf.uLightStrength, st.lighting);
@@ -636,7 +675,7 @@ gl.disableVertexAttribArray(this.loc.surf.aHeight);
 
 if (style === 'mesh' && mesh.coarseWireCount > 0 && bufs.coarseWireIdxBuf) {
 gl.useProgram(this.colorWireProg);
-gl.uniformMatrix4fv(this.loc.colorWire.uMVP, false, mvp);
+this._setProjUniforms(this.loc.colorWire, mvp);
 gl.uniform1f(this.loc.colorWire.uOpacity, opacity);
 
 gl.activeTexture(gl.TEXTURE0);
@@ -659,7 +698,7 @@ gl.disableVertexAttribArray(this.loc.colorWire.aHeight);
 
 if ((style === 'wireframe' || style === 'surface-wire') && mesh.wireCount > 0) {
 gl.useProgram(this.flatProg);
-gl.uniformMatrix4fv(this.loc.flat.uMVP, false, mvp);
+this._setProjUniforms(this.loc.flat, mvp);
 const resAlpha = Math.max(0.14, 0.36 - ((mesh.res - 20) / 160) * 0.18);
 const wireAlpha = Math.max(0.2, Math.min(1, opacity));
 let wireCol;
@@ -685,7 +724,7 @@ gl.disableVertexAttribArray(this.loc.flat.aPos);
 
 if (style === 'points' && mesh.vertCount > 0) {
 gl.useProgram(this.pointProg);
-gl.uniformMatrix4fv(this.loc.pt.uMVP, false, mvp);
+this._setProjUniforms(this.loc.pt, mvp);
 gl.uniform1f(this.loc.pt.uPointSize, Math.max(2.2, 5.2 * this.dpr * (64 / Math.max(32, mesh.res))));
 gl.uniform1f(this.loc.pt.uOpacity, opacity);
 
@@ -714,7 +753,10 @@ const gl = this.gl;
 const st = this.store.state;
 const isLight = st.theme === 'light';
 const aspect = this.width / Math.max(1, this.height);
-const { eye, mvp } = this.camera.getMatrices(aspect);
+const { eye, view, mvp, fisheyeFov } = this.camera.getMatrices(aspect);
+this._curView = view;
+this._curFisheyeFov = fisheyeFov || 0;
+this._curAspect = aspect;
 
 if (isLight) gl.clearColor(0.945, 0.961, 0.976, 1.0);
 else gl.clearColor(0.027, 0.043, 0.078, 1.0);
@@ -727,7 +769,7 @@ gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_
 
 if (this.guideVertCount > 0) {
 gl.useProgram(this.lineProg);
-gl.uniformMatrix4fv(this.loc.line.uMVP, false, mvp);
+this._setProjUniforms(this.loc.line, mvp);
 
 gl.bindBuffer(gl.ARRAY_BUFFER, this.guidePosBuf);
 gl.enableVertexAttribArray(this.loc.line.aPos);
@@ -815,7 +857,7 @@ const gl = this.gl;
 const loc = this.loc.sphere;
 
 gl.useProgram(this.sphereProg);
-gl.uniformMatrix4fv(loc.uMVP, false, mvp);
+this._setProjUniforms(loc, mvp);
 gl.uniform3fv(loc.uEye, eye);
 
 gl.bindBuffer(gl.ARRAY_BUFFER, this.spherePosBuf);

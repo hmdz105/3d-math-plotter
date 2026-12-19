@@ -146,3 +146,25 @@ test('Camera3D Free Floating Camera roams smoothly with WASD/QE, look-around, sc
   cam.setPreset('iso');
   assert.equal(cam.freeMode, false);
 });
+
+test('Camera3D Free Cam defaults to 125° and supports 360° fisheye projection including behind the camera', () => {
+  const cam = new Camera3D();
+  assert.equal(cam.freeFovDeg, 125);
+  cam.enterFreeCam();
+  const m125 = cam.getMatrices(16 / 9);
+  assert.equal(m125.fisheyeFov, 0);
+
+  cam.setFreeFovDeg(360);
+  const m360 = cam.getMatrices(16 / 9);
+  assert.ok(Math.abs(m360.fisheyeFov - Math.PI * 2) < 1e-6);
+
+  // Project a point directly behind the camera in 360° fisheye mode
+  const basis = cam.getBasis();
+  const behind = [
+    basis.eye[0] - basis.forward[0] * 3,
+    basis.eye[1] - basis.forward[1] * 3,
+    basis.eye[2] - basis.forward[2] * 3,
+  ];
+  const pt = Mat4.projectPoint(m360.mvp, behind[0], behind[1], behind[2], 800, 450, m360.view, m360.fisheyeFov, 16 / 9);
+  assert.ok(pt !== null && pt.visible === true);
+});

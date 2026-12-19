@@ -56,7 +56,29 @@ out[c * 4 + 3] = a[3] * b0 + a[7] * b1 + a[11] * b2 + a[15] * b3;
 return out;
 }
 
-static projectPoint(mvp, x, y, z, width, height) {
+static projectPoint(mvp, x, y, z, width, height, view = null, fisheyeFov = 0, aspect = 1) {
+if (fisheyeFov > 0 && view) {
+const vx = view[0] * x + view[4] * y + view[8] * z + view[12];
+const vy = view[1] * x + view[5] * y + view[9] * z + view[13];
+const vz = view[2] * x + view[6] * y + view[10] * z + view[14];
+const r = Math.hypot(vx, vy, vz);
+if (r < 1e-5) return null;
+const theta = Math.acos(Math.max(-1, Math.min(1, -vz / r)));
+const rho = theta / (0.5 * fisheyeFov);
+if (rho > 1.25) return null;
+const xyLen = Math.hypot(vx, vy);
+const dx = xyLen > 1e-5 ? vx / xyLen : 0;
+const dy = xyLen > 1e-5 ? vy / xyLen : 0;
+const ndcX = aspect >= 1 ? (dx * rho) / aspect : dx * rho;
+const ndcY = aspect >= 1 ? dy * rho : dy * rho * aspect;
+const ndcZ = Math.max(0, Math.min(1, (r - 0.03) / (200.0 - 0.03))) * 2 - 1;
+return {
+x: (ndcX * 0.5 + 0.5) * width,
+y: (0.5 - ndcY * 0.5) * height,
+ndcZ,
+visible: rho <= 1.0
+};
+}
 const cx = mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12];
 const cy = mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13];
 const cz = mvp[2] * x + mvp[6] * y + mvp[10] * z + mvp[14];
@@ -105,14 +127,15 @@ this.freeEye = [10, 10, 8];
 this.freeYaw = -Math.PI * 0.75;
 this.freePitch = -0.5;
 this.freeVel = [0, 0, 0];
-this.freeLens = 'normal';
-this.freeFov = (50 * Math.PI) / 180;
+this.freeFovDeg = 125;
+this.freeFov = (125 * Math.PI) / 180;
 this.freeNear = 0.03;
 }
 
-setFreeLens(mode) {
-this.freeLens = mode === 'wide' ? 'wide' : 'normal';
-this.freeFov = ((this.freeLens === 'wide' ? 82 : 50) * Math.PI) / 180;
+setFreeFovDeg(deg) {
+const d = Math.max(30, Math.min(360, Number(deg) || 125));
+this.freeFovDeg = d;
+this.freeFov = (d * Math.PI) / 180;
 }
 
 enterBallPov(ball) {
@@ -387,10 +410,13 @@ const eye = this.getEye();
 if (this.freeMode) {
 const fwd = this._getFreeForward();
 const lookTarget = [eye[0] + fwd[0], eye[1] + fwd[1], eye[2] + fwd[2]];
-const proj = Mat4.perspective(this.freeFov, aspect, this.freeNear, this.far);
+const useFisheye = this.freeFovDeg > 135;
+const fisheyeFov = useFisheye ? this.freeFov : 0;
+const projFov = useFisheye ? (125 * Math.PI) / 180 : this.freeFov;
+const proj = Mat4.perspective(projFov, aspect, this.freeNear, this.far);
 const view = Mat4.lookAt(eye, lookTarget, [0, 0, 1]);
 const mvp = Mat4.multiply(proj, view);
-return { eye, proj, view, mvp };
+return { eye, proj, view, mvp, fisheyeFov, aspect };
 }
 if (this.povMode) {
 const fwd = this._getPovForward();
@@ -398,11 +424,11 @@ const lookTarget = [eye[0] + fwd[0], eye[1] + fwd[1], eye[2] + fwd[2]];
 const proj = Mat4.perspective(this.povFov, aspect, this.povNear, this.far);
 const view = Mat4.lookAt(eye, lookTarget, [0, 0, 1]);
 const mvp = Mat4.multiply(proj, view);
-return { eye, proj, view, mvp };
+return { eye, proj, view, mvp, fisheyeFov: 0, aspect };
 }
 const proj = Mat4.perspective(this.fov, aspect, this.near, this.far);
 const view = Mat4.lookAt(eye, this.target, [0, 0, 1]);
 const mvp = Mat4.multiply(proj, view);
-return { eye, proj, view, mvp };
+return { eye, proj, view, mvp, fisheyeFov: 0, aspect };
 }
 }

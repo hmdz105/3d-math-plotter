@@ -63,6 +63,9 @@ export function createDefaultState(defaultExpr = 'sin(2*r - 2*t) / (1 + 0.35*r)'
     ballFriction: 0.45,
     ballColorMode: 'multi',
     ballColor: '#38bdf8',
+    showContours: false,
+    contourLevels: 12,
+    showCriticalPoints: false,
   };
 }
 

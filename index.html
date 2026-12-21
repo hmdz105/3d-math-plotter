@@ -3,7 +3,7 @@
 <head>
  <meta charset="UTF-8" />
  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
- <title>3D Math Plotter (ver. 2.19) — By @hmdz (aka Hamed.Z)</title>
+ <title>3D Math Plotter (ver. 2.20) — By @hmdz (aka Hamed.Z)</title>
   <link rel="stylesheet" href="./styles/main.css" />
 </head>
 <body>
@@ -16,7 +16,7 @@
  <div class="brand">
  <div class="brand-icon">3D</div>
  <div>
- <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.19)</span></div>
+ <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.20)</span></div>
  <div class="brand-sub">By @hmdz (aka Hamed.Z)</div>
  </div>
  </div>
@@ -351,6 +351,31 @@
  <div class="control-row" id="ballCustomColorRow" style="display: none;">
  <div class="control-label"><span>Custom Color</span></div>
  <input type="color" id="ballColorInput" class="vec-color-input" value="#38bdf8" />
+ </div>
+ </div>
+
+ <div class="card">
+ <div class="card-title"><span>Surface Analysis</span></div>
+ <div class="switch-row">
+ <span>Contour Lines (z = c)</span>
+ <label class="switch">
+ <input type="checkbox" id="showContoursToggle" />
+ <span class="switch-slider"></span>
+ </label>
+ </div>
+ <div class="control-row" id="contourLevelsRow" style="display: none;">
+ <div class="control-label">
+ <span>Contour Levels</span>
+ <span class="control-value" id="contourLevelsValLabel">12</span>
+ </div>
+ <input type="range" id="contourLevelsSlider" min="4" max="24" step="2" value="12" />
+ </div>
+ <div class="switch-row">
+ <span>Critical Points &amp; Lines</span>
+ <label class="switch">
+ <input type="checkbox" id="showCriticalPointsToggle" />
+ <span class="switch-slider"></span>
+ </label>
  </div>
  </div>
 

@@ -43,6 +43,10 @@ if (changed.includes('ballColorMode') || changed.includes('ballColor')) {
 this.balls.setColorConfig(this.store.get('ballColorMode'), this.store.get('ballColor'));
 }
 }
+const analysisKeys = ['showContours', 'contourLevels', 'showCriticalPoints', 'theme', 'showGrid'];
+if (changed.some(k => analysisKeys.includes(k)) && this.renderer.uploadAnalysis) {
+this.renderer.uploadAnalysis();
+}
 });
 }
 

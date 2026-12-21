@@ -521,6 +521,31 @@ bindNum('yMaxInput', 'yMax');
 showAxesToggle.addEventListener('change', () => this.store.set({ showAxes: showAxesToggle.checked }));
 showGridToggle.addEventListener('change', () => this.store.set({ showGrid: showGridToggle.checked }));
 
+const showContoursToggle = document.getElementById('showContoursToggle');
+const contourLevelsRow = document.getElementById('contourLevelsRow');
+const contourLevelsSlider = document.getElementById('contourLevelsSlider');
+const contourLevelsValLabel = document.getElementById('contourLevelsValLabel');
+const showCriticalPointsToggle = document.getElementById('showCriticalPointsToggle');
+
+if (showContoursToggle) {
+showContoursToggle.addEventListener('change', () => {
+if (contourLevelsRow) contourLevelsRow.style.display = showContoursToggle.checked ? '' : 'none';
+this.store.set({ showContours: showContoursToggle.checked });
+});
+}
+if (contourLevelsSlider) {
+contourLevelsSlider.addEventListener('input', () => {
+const v = parseInt(contourLevelsSlider.value, 10);
+if (contourLevelsValLabel) contourLevelsValLabel.textContent = String(v);
+this.store.set({ contourLevels: v });
+});
+}
+if (showCriticalPointsToggle) {
+showCriticalPointsToggle.addEventListener('change', () => {
+this.store.set({ showCriticalPoints: showCriticalPointsToggle.checked });
+});
+}
+
 themeSeg.querySelectorAll('button').forEach(btn => {
 btn.addEventListener('click', () => {
 themeSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));

@@ -2,6 +2,7 @@ import { ColorPalettes } from './colorPalettes.js';
 import { Mat4 } from './camera3d.js';
 import { normalizeSurfaceStyle, getSurfaceStyleShortLabel, resolveSurfaceRenderConfig, getSurfaceMaterialCode } from './surfaceStyles.js';
 import { BallPhysicsEngine } from '../engines/ballPhysicsEngine.js';
+import { SurfaceAnalysis } from '../math/surfaceAnalysis.js';
 
 /* =========================================================================
 8. WEBGL RENDERER + 2D OVERLAY (AXES, ORIGIN (0,0,0), BLINN-PHONG, PROBE)
@@ -36,6 +37,8 @@ throw new Error('WebGL not supported');
 
 this.useUint32 = this.isWebGL2 || Boolean(this.gl.getExtension('OES_element_index_uint'));
 this.indexType = this.useUint32 ? this.gl.UNSIGNED_INT : this.gl.UNSIGNED_SHORT;
+this.instancedExt = this.isWebGL2 ? null : this.gl.getExtension('ANGLE_instanced_arrays');
+this.supportsInstancing = this.isWebGL2 || Boolean(this.instancedExt);
 
 this.initShaders();
 this.initBuffers();
@@ -632,6 +635,77 @@ gl_FragColor = vec4(col, 1.0);
 }`
 );
 
+this.sphereInstProg = this.supportsInstancing ? this.createProgram(
+`attribute vec3 aPos;
+attribute vec3 aNormal;
+attribute vec4 aInstPosRad;
+attribute vec3 aInstColor;
+attribute vec4 aInstQuat;
+uniform mat4 uMVP;
+${fisheyeVs}
+varying vec3 vPos;
+varying vec3 vNormal;
+varying vec3 vLocalPos;
+varying vec3 vColor;
+vec3 qrot(vec4 q, vec3 v) {
+vec3 t = 2.0 * cross(q.xyz, v);
+return v + q.w * t + cross(q.xyz, t);
+}
+void main() {
+vec3 rPos = qrot(aInstQuat, aPos);
+vec3 worldPos = aInstPosRad.xyz + rPos * aInstPosRad.w;
+vPos = worldPos;
+vNormal = qrot(aInstQuat, aNormal);
+vLocalPos = aPos;
+vColor = aInstColor;
+gl_Position = projectWorld(worldPos, uMVP);
+}`,
+`precision highp float;
+varying vec3 vPos;
+varying vec3 vNormal;
+varying vec3 vLocalPos;
+varying vec3 vColor;
+uniform vec3 uEye;
+void main() {
+vec3 N = normalize(vNormal);
+vec3 p = normalize(vLocalPos);
+float lon = atan(p.y, (abs(p.x) < 1e-5 && abs(p.y) < 1e-5) ? 1e-5 : p.x);
+float lat = asin(clamp(p.z, -1.0, 1.0));
+float cu = floor((lon / 3.14159265 + 1.0) * 4.0);
+float cv = floor((lat / 1.57079633 + 1.0) * 2.0);
+float checker = mod(cu + cv, 2.0);
+float luma = dot(vColor, vec3(0.299, 0.587, 0.114));
+vec3 altCol = luma > 0.72 ? vec3(0.10, 0.13, 0.20) : vec3(0.96, 0.97, 0.99);
+vec3 surfCol = mix(vColor, altCol, checker);
+vec3 L1 = normalize(vec3(0.55, 0.45, 0.85));
+vec3 L2 = normalize(vec3(-0.60, -0.45, 0.72));
+vec3 L3 = normalize(vec3(0.55, -0.45, -0.85));
+vec3 L4 = normalize(vec3(-0.60, 0.45, -0.72));
+vec3 V = normalize(uEye - vPos);
+vec3 H1 = normalize(L1 + V);
+vec3 H2 = normalize(L2 + V);
+vec3 H3 = normalize(L3 + V);
+vec3 H4 = normalize(L4 + V);
+float diff = min(
+  max(dot(N, L1), 0.0) * 0.75 +
+  max(dot(N, L2), 0.0) * 0.35 +
+  max(dot(N, L3), 0.0) * 0.45 +
+  max(dot(N, L4), 0.0) * 0.25,
+  1.15
+);
+float spec = min(
+  pow(max(dot(N, H1), 0.0), 48.0) * 0.55 +
+  pow(max(dot(N, H2), 0.0), 48.0) * 0.30 +
+  pow(max(dot(N, H3), 0.0), 48.0) * 0.35 +
+  pow(max(dot(N, H4), 0.0), 48.0) * 0.20,
+  0.90
+);
+float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.20;
+vec3 col = clamp(surfCol * (0.26 + 0.74 * diff) + vec3(spec) + surfCol * rim, 0.0, 1.0);
+gl_FragColor = vec4(col, 1.0);
+}`
+) : null;
+
 const projLocs = (prog) => ({
 uMVP: gl.getUniformLocation(prog, 'uMVP'),
 uView: gl.getUniformLocation(prog, 'uView'),
@@ -698,7 +772,16 @@ uCenter: gl.getUniformLocation(this.sphereProg, 'uCenter'),
 uRadius: gl.getUniformLocation(this.sphereProg, 'uRadius'),
 uColor: gl.getUniformLocation(this.sphereProg, 'uColor'),
 uEye: gl.getUniformLocation(this.sphereProg, 'uEye')
-}
+},
+sphereInst: this.sphereInstProg ? {
+aPos: gl.getAttribLocation(this.sphereInstProg, 'aPos'),
+aNormal: gl.getAttribLocation(this.sphereInstProg, 'aNormal'),
+aInstPosRad: gl.getAttribLocation(this.sphereInstProg, 'aInstPosRad'),
+aInstColor: gl.getAttribLocation(this.sphereInstProg, 'aInstColor'),
+aInstQuat: gl.getAttribLocation(this.sphereInstProg, 'aInstQuat'),
+...projLocs(this.sphereInstProg),
+uEye: gl.getUniformLocation(this.sphereInstProg, 'uEye')
+} : null
 };
 }
 
@@ -772,6 +855,17 @@ this.sphereIdxBuf = gl.createBuffer();
 gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sphereIdxBuf);
 gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, sphereGeo.indices, gl.STATIC_DRAW);
 this.sphereIdxCount = sphereGeo.indexCount;
+this.sphereInstBuf = gl.createBuffer();
+this._ballInstData = new Float32Array(0);
+
+this.contourPosBuf = gl.createBuffer();
+this.contourColBuf = gl.createBuffer();
+this.contourVertCount = 0;
+
+this.critLinePosBuf = gl.createBuffer();
+this.critLineColBuf = gl.createBuffer();
+this.critLineVertCount = 0;
+this.criticalPoints = [];
 
 this.colormapTex = this._createColormapTexture();
 this.lapColormapTex = this._createColormapTexture();
@@ -888,8 +982,46 @@ bufs.heightBounds = [4, 4, -1, 0];
 }
 }
 
+uploadAnalysis() {
+const gl = this.gl;
+const st = this.store.state;
+
+if (st.showContours && this.surface && this.surface.positions) {
+const c = SurfaceAnalysis.buildContours(this.surface, {
+levelCount: st.contourLevels || 12,
+isLight: st.theme === 'light',
+projectToBase: st.showGrid !== false
+});
+this.contourVertCount = c.vertCount;
+if (c.vertCount > 0) {
+gl.bindBuffer(gl.ARRAY_BUFFER, this.contourPosBuf);
+gl.bufferData(gl.ARRAY_BUFFER, c.positions, gl.DYNAMIC_DRAW);
+gl.bindBuffer(gl.ARRAY_BUFFER, this.contourColBuf);
+gl.bufferData(gl.ARRAY_BUFFER, c.colors, gl.DYNAMIC_DRAW);
+}
+} else {
+this.contourVertCount = 0;
+}
+
+if (st.showCriticalPoints && this.surface && this.surface.positions) {
+const crit = SurfaceAnalysis.analyzeCriticalFeatures(this.surface);
+this.criticalPoints = crit.points;
+this.critLineVertCount = crit.lineVertCount;
+if (crit.lineVertCount > 0) {
+gl.bindBuffer(gl.ARRAY_BUFFER, this.critLinePosBuf);
+gl.bufferData(gl.ARRAY_BUFFER, crit.linePositions, gl.DYNAMIC_DRAW);
+gl.bindBuffer(gl.ARRAY_BUFFER, this.critLineColBuf);
+gl.bufferData(gl.ARRAY_BUFFER, crit.lineColors, gl.DYNAMIC_DRAW);
+}
+} else {
+this.criticalPoints = [];
+this.critLineVertCount = 0;
+}
+}
+
 uploadMesh() {
 this._uploadMeshTo(this.surface, this.primaryBufs);
+this.uploadAnalysis();
 }
 
 uploadLaplacianMesh() {
@@ -1345,6 +1477,15 @@ if (entry.material === 'glass') this._captureSceneTex();
 this._drawSurfaceMesh(...entry.args, true);
 }
 
+if (st.showSurface !== false) {
+if (st.showContours && this.contourVertCount > 0) {
+this.drawColoredLines3D(this.contourPosBuf, this.contourColBuf, this.contourVertCount, mvp);
+}
+if (st.showCriticalPoints && this.critLineVertCount > 0) {
+this.drawColoredLines3D(this.critLinePosBuf, this.critLineColBuf, this.critLineVertCount, mvp);
+}
+}
+
 if (this.probe.enabled && this.probe.meshGeometry) {
 this.drawProbe3D(mvp);
 }
@@ -1352,12 +1493,106 @@ this.drawProbe3D(mvp);
 this.renderOverlay(mvp);
 }
 
+drawColoredLines3D(posBuf, colBuf, vertCount, mvp) {
+if (!vertCount) return;
+const gl = this.gl;
+gl.useProgram(this.lineProg);
+this._setProjUniforms(this.loc.line, mvp);
+gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+gl.enableVertexAttribArray(this.loc.line.aPos);
+gl.vertexAttribPointer(this.loc.line.aPos, 3, gl.FLOAT, false, 0, 0);
+gl.bindBuffer(gl.ARRAY_BUFFER, colBuf);
+gl.enableVertexAttribArray(this.loc.line.aColor);
+gl.vertexAttribPointer(this.loc.line.aColor, 3, gl.FLOAT, false, 0, 0);
+gl.drawArrays(gl.LINES, 0, vertCount);
+gl.disableVertexAttribArray(this.loc.line.aPos);
+gl.disableVertexAttribArray(this.loc.line.aColor);
+}
+
 drawBalls3D(mvp, eye) {
 const balls = this.balls.balls;
 if (!balls || balls.length === 0) return;
 const gl = this.gl;
-const loc = this.loc.sphere;
 
+// GPU-instanced single-draw-call path (WebGL2 native or WebGL1 ANGLE_instanced_arrays)
+if (this.supportsInstancing && this.sphereInstProg) {
+const count = balls.length;
+const floatsPerBall = 11; // vec4(x,y,z,r) + vec3(cr,cg,cb) + vec4(qx,qy,qz,qw)
+const needed = count * floatsPerBall;
+if (this._ballInstData.length < needed) {
+this._ballInstData = new Float32Array(Math.max(needed, 64 * floatsPerBall));
+}
+const data = this._ballInstData;
+for (let i = 0; i < count; i++) {
+const b = balls[i];
+const o = i * floatsPerBall;
+data[o + 0] = b.x;
+data[o + 1] = b.y;
+data[o + 2] = b.z;
+data[o + 3] = b.r;
+data[o + 4] = b.color[0];
+data[o + 5] = b.color[1];
+data[o + 6] = b.color[2];
+const q = b.q;
+data[o + 7] = q ? q[0] : 0;
+data[o + 8] = q ? q[1] : 0;
+data[o + 9] = q ? q[2] : 0;
+data[o + 10] = q ? q[3] : 1;
+}
+
+const loc = this.loc.sphereInst;
+const setDivisor = this.isWebGL2
+? (a, d) => gl.vertexAttribDivisor(a, d)
+: (a, d) => this.instancedExt.vertexAttribDivisorANGLE(a, d);
+
+gl.useProgram(this.sphereInstProg);
+this._setProjUniforms(loc, mvp);
+gl.uniform3fv(loc.uEye, eye);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.spherePosBuf);
+gl.enableVertexAttribArray(loc.aPos);
+gl.vertexAttribPointer(loc.aPos, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.sphereNormBuf);
+gl.enableVertexAttribArray(loc.aNormal);
+gl.vertexAttribPointer(loc.aNormal, 3, gl.FLOAT, false, 0, 0);
+
+gl.bindBuffer(gl.ARRAY_BUFFER, this.sphereInstBuf);
+gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, needed), gl.STREAM_DRAW);
+const stride = floatsPerBall * 4;
+
+gl.enableVertexAttribArray(loc.aInstPosRad);
+gl.vertexAttribPointer(loc.aInstPosRad, 4, gl.FLOAT, false, stride, 0);
+setDivisor(loc.aInstPosRad, 1);
+
+gl.enableVertexAttribArray(loc.aInstColor);
+gl.vertexAttribPointer(loc.aInstColor, 3, gl.FLOAT, false, stride, 16);
+setDivisor(loc.aInstColor, 1);
+
+gl.enableVertexAttribArray(loc.aInstQuat);
+gl.vertexAttribPointer(loc.aInstQuat, 4, gl.FLOAT, false, stride, 28);
+setDivisor(loc.aInstQuat, 1);
+
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sphereIdxBuf);
+if (this.isWebGL2) {
+gl.drawElementsInstanced(gl.TRIANGLES, this.sphereIdxCount, gl.UNSIGNED_SHORT, 0, count);
+} else {
+this.instancedExt.drawElementsInstancedANGLE(gl.TRIANGLES, this.sphereIdxCount, gl.UNSIGNED_SHORT, 0, count);
+}
+
+setDivisor(loc.aInstPosRad, 0);
+setDivisor(loc.aInstColor, 0);
+setDivisor(loc.aInstQuat, 0);
+gl.disableVertexAttribArray(loc.aInstPosRad);
+gl.disableVertexAttribArray(loc.aInstColor);
+gl.disableVertexAttribArray(loc.aInstQuat);
+gl.disableVertexAttribArray(loc.aPos);
+gl.disableVertexAttribArray(loc.aNormal);
+return;
+}
+
+// Fallback per-ball draw loop when instancing is unavailable
+const loc = this.loc.sphere;
 gl.useProgram(this.sphereProg);
 this._setProjUniforms(loc, mvp);
 gl.uniform3fv(loc.uEye, eye);
@@ -1615,9 +1850,82 @@ ctx.restore();
 }
 }
 
+if (st.showCriticalPoints && st.showSurface !== false) {
+this._drawCriticalOverlay(ctx, mvp, w, h, isLight);
+}
+
 if (st.surfaceMode === 'both' && st.showSurface !== false) {
 this._drawDualSurfaceLegend(ctx, w, h, st, isLight);
 }
+}
+
+_drawCriticalOverlay(ctx, mvp, w, h, isLight) {
+const pts = this.criticalPoints || [];
+ctx.save();
+for (let i = 0; i < pts.length; i++) {
+const pt = pts[i];
+const p = Mat4.projectPoint(mvp, pt.world[0], pt.world[1], pt.world[2], w, h);
+if (!p || !p.visible) continue;
+const col = pt.type === 'max' ? '#fb7185' : pt.type === 'min' ? '#34d399' : '#fbbf24';
+const r = 6.5;
+
+ctx.beginPath();
+if (pt.type === 'max') {
+ctx.moveTo(p.x, p.y - r);
+ctx.lineTo(p.x + r * 0.92, p.y + r * 0.72);
+ctx.lineTo(p.x - r * 0.92, p.y + r * 0.72);
+ctx.closePath();
+} else if (pt.type === 'min') {
+ctx.moveTo(p.x, p.y + r);
+ctx.lineTo(p.x + r * 0.92, p.y - r * 0.72);
+ctx.lineTo(p.x - r * 0.92, p.y - r * 0.72);
+ctx.closePath();
+} else {
+ctx.moveTo(p.x, p.y - r);
+ctx.lineTo(p.x + r, p.y);
+ctx.lineTo(p.x, p.y + r);
+ctx.lineTo(p.x - r, p.y);
+ctx.closePath();
+}
+ctx.fillStyle = col;
+ctx.fill();
+ctx.lineWidth = 1.6;
+ctx.strokeStyle = isLight ? '#0f172a' : '#020617';
+ctx.stroke();
+}
+
+// Compact legend pill in bottom-left of viewport
+const legendItems = [
+{ sym: '▲', label: 'Max', color: '#fb7185' },
+{ sym: '▼', label: 'Min', color: '#34d399' },
+{ sym: '◆', label: 'Saddle', color: '#fbbf24' }
+];
+ctx.font = '600 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+const padX = 10;
+const boxH = 26;
+const boxW = 196;
+const bx = 14;
+const by = h - boxH - 64;
+ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.92)' : 'rgba(10, 16, 30, 0.88)';
+ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.16)' : 'rgba(148, 163, 184, 0.25)';
+ctx.lineWidth = 1;
+this.drawRoundedRect(ctx, bx, by, boxW, boxH, 7);
+ctx.fill();
+ctx.stroke();
+
+ctx.textBaseline = 'middle';
+ctx.textAlign = 'left';
+let cx = bx + padX;
+for (let i = 0; i < legendItems.length; i++) {
+const it = legendItems[i];
+ctx.fillStyle = it.color;
+ctx.fillText(it.sym, cx, by + boxH * 0.5 + 0.5);
+cx += 13;
+ctx.fillStyle = isLight ? '#0f172a' : '#e2e8f0';
+ctx.fillText(it.label, cx, by + boxH * 0.5 + 0.5);
+cx += ctx.measureText(it.label).width + 14;
+}
+ctx.restore();
 }
 
 _drawDualSurfaceLegend(ctx, w, h, st, isLight) {

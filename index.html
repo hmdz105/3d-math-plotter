@@ -3,7 +3,7 @@
 <head>
  <meta charset="UTF-8" />
  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
- <title>3D Math Plotter (ver. 2.20) — By @hmdz (aka Hamed.Z)</title>
+ <title>3D Math Plotter (ver. 2.21) — By @hmdz (aka Hamed.Z)</title>
   <link rel="stylesheet" href="./styles/main.css" />
 </head>
 <body>
@@ -16,7 +16,7 @@
  <div class="brand">
  <div class="brand-icon">3D</div>
  <div>
- <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.20)</span></div>
+ <div class="brand-title">3D Math Plotter <span class="brand-ver">(ver. 2.21)</span></div>
  <div class="brand-sub">By @hmdz (aka Hamed.Z)</div>
  </div>
  </div>
@@ -732,6 +732,14 @@
  <option value="360">360° · Full World</option>
  </select>
 
+ <button type="button" id="freeDemoBtn" class="vp-tool-btn has-tooltip" data-tooltip="Automated realtime cinematic replay tour of the most interesting surface regions (C)" style="display:none;">
+ <span id="freeDemoLabel"><span class="shortcut-key">C</span>inema Demo</span>
+ </button>
+
+ <button type="button" id="freeDemoNextBtn" class="vp-tool-btn" title="Switch to next cinematic replay angle (N)" style="display:none;">
+ <span id="freeDemoNextLabel">Next Cam »</span>
+ </button>
+
  <button type="button" id="clearBallsBtn" class="vp-tool-btn" title="Clear all balls" style="display:none;">
  <span id="clearBallsLabel">Clear (0)</span>
  </button>
@@ -756,7 +764,7 @@
  <button type="button" id="vpStepFwdBtn" class="anim-btn" title="Step Forward 0.1s (→)">Step »</button>
  </div>
  <div class="kbd-hint-pill">
- <kbd>Space</kbd> Play/Pause · <kbd>←</kbd>/<kbd>→</kbd> Step · <kbd>I</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>R</kbd> <kbd>A</kbd> View · <kbd>P</kbd> Probe · <kbd>B</kbd> Drop balls! · <kbd>V</kbd> Ball POV · <kbd>F</kbd> Free Cam
+ <kbd>Space</kbd> Play/Pause · <kbd>←</kbd>/<kbd>→</kbd> Step · <kbd>I</kbd> <kbd>T</kbd> <kbd>S</kbd> <kbd>R</kbd> <kbd>A</kbd> View · <kbd>P</kbd> Probe · <kbd>B</kbd> Drop balls! · <kbd>V</kbd> Ball POV · <kbd>F</kbd> Free Cam · <kbd>C</kbd> Cinema Demo
  </div>
  </div>
 

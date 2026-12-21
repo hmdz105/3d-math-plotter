@@ -985,6 +985,10 @@ const povStabilizerLabel = document.getElementById('povStabilizerLabel');
 const freeCamBtn = document.getElementById('freeCamBtn');
 const freeCamLabel = document.getElementById('freeCamLabel');
 const freeFovSelect = document.getElementById('freeFovSelect');
+const freeDemoBtn = document.getElementById('freeDemoBtn');
+const freeDemoLabel = document.getElementById('freeDemoLabel');
+const freeDemoNextBtn = document.getElementById('freeDemoNextBtn');
+const freeDemoNextLabel = document.getElementById('freeDemoNextLabel');
 
 const syncPovUI = ({ active, index, total, stabilized = true }) => {
 if (ballPovBtn) ballPovBtn.classList.toggle('active', Boolean(active));
@@ -1004,7 +1008,7 @@ povStabilizerLabel.textContent = stabilized ? 'Stabilizer: ON' : 'Stabilizer: OF
 }
 };
 
-const syncFreeCamUI = ({ active, fovDeg = 125 }) => {
+const syncFreeCamUI = ({ active, fovDeg = 125, demoActive = false, demoLabel = '' }) => {
 if (freeCamBtn) freeCamBtn.classList.toggle('active', Boolean(active));
 if (freeCamLabel) {
 freeCamLabel.innerHTML = active
@@ -1014,6 +1018,21 @@ freeCamLabel.innerHTML = active
 if (freeFovSelect) {
 freeFovSelect.style.display = active ? 'inline-block' : 'none';
 freeFovSelect.value = String(fovDeg);
+}
+if (freeDemoBtn) {
+freeDemoBtn.style.display = active ? 'inline-flex' : 'none';
+freeDemoBtn.classList.toggle('active', Boolean(active && demoActive));
+}
+if (freeDemoLabel) {
+freeDemoLabel.innerHTML = active && demoActive
+? '<span class="shortcut-key">C</span>inema: ON'
+: '<span class="shortcut-key">C</span>inema Demo';
+}
+if (freeDemoNextBtn) {
+freeDemoNextBtn.style.display = active && demoActive ? 'inline-flex' : 'none';
+}
+if (freeDemoNextLabel && demoActive) {
+freeDemoNextLabel.textContent = demoLabel ? `${demoLabel} »` : 'Next Cam »';
 }
 };
 
@@ -1040,7 +1059,7 @@ if (freeCamBtn) {
 freeCamBtn.addEventListener('click', () => {
 const entered = this.anim.toggleFreeCam();
 if (entered) {
-this.showToast('Free Cam active (125°) — drag to look, WASD + Q/E or scroll to roam');
+this.showToast('Free Cam active (125°) — drag to look, WASD + Q/E to roam, or click Cinema Demo (C)');
 }
 });
 }
@@ -1051,10 +1070,22 @@ const applied = this.anim.setFreeFovDeg(deg);
 this.showToast(`Free Cam viewing angle: ${applied}°${applied > 135 ? ' (Fisheye)' : ''}`);
 });
 }
+if (freeDemoBtn) {
+freeDemoBtn.addEventListener('click', () => {
+const on = this.anim.toggleFreeDemo();
+this.showToast(on ? 'Cinema Demo active — automated surface replay tour (N for next angle, WASD to take over)' : 'Cinema Demo stopped — manual Free Cam');
+});
+}
+if (freeDemoNextBtn) {
+freeDemoNextBtn.addEventListener('click', () => {
+const shot = this.anim.nextFreeDemoShot();
+if (shot) this.showToast(`Replay angle: ${shot.label}`);
+});
+}
 this.bus.on('pov:change', (info) => syncPovUI(info));
 this.bus.on('free:change', (info) => syncFreeCamUI(info));
 syncPovUI({ active: false, index: 0, total: 0, stabilized: true });
-syncFreeCamUI({ active: false, fovDeg: 125 });
+syncFreeCamUI({ active: false, fovDeg: 125, demoActive: false, demoLabel: '' });
 
 const ballCountSlider = document.getElementById('ballCountSlider');
 const ballCountValLabel = document.getElementById('ballCountValLabel');

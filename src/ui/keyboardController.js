@@ -136,6 +136,18 @@ if (key === 'f') {
 e.preventDefault();
 this.anim.toggleFreeCam();
 this.pulse(document.getElementById('freeCamBtn'));
+return;
+}
+if (key === 'c') {
+e.preventDefault();
+this.anim.toggleFreeDemo();
+this.pulse(document.getElementById('freeDemoBtn'));
+return;
+}
+if (key === 'n' && this.anim.demoDirector && this.anim.demoDirector.active) {
+e.preventDefault();
+this.anim.nextFreeDemoShot();
+this.pulse(document.getElementById('freeDemoNextBtn'));
 }
 }
 }

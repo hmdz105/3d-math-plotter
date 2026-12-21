@@ -1,3 +1,5 @@
+import { DemoDirector } from '../render/demoDirector.js';
+
 /* =========================================================================
 10. ANIMATION ENGINE (RENDER LOOP, TIME STEPPING, FPS HUD)
 ========================================================================= */
@@ -12,6 +14,7 @@ this.camera = camera;
 this.probe = probe;
 this.vectors = vectorEngine;
 this.balls = ballPhysics;
+this.demoDirector = new DemoDirector();
 
 this.meshDirty = true;
 this.guidesDirty = true;
@@ -131,18 +134,28 @@ this.bus.emit('pov:change', { active: true, index: nextIdx + 1, total: list.leng
 return true;
 }
 
+_emitFreeChange() {
+this.bus.emit('free:change', {
+active: this.camera.freeMode,
+fovDeg: this.camera.freeFovDeg,
+demoActive: this.demoDirector.active,
+demoLabel: this.demoDirector.currentShot ? this.demoDirector.currentShot.label : ''
+});
+}
+
 enterFreeCam() {
 if (this.camera.povMode) this.exitBallPov();
 this.freeMoveKeys = { forward: false, back: false, left: false, right: false, up: false, down: false, fast: false };
 this.camera.enterFreeCam();
-this.bus.emit('free:change', { active: true, fovDeg: this.camera.freeFovDeg });
+this._emitFreeChange();
 return true;
 }
 
 exitFreeCam() {
 this.freeMoveKeys = { forward: false, back: false, left: false, right: false, up: false, down: false, fast: false };
+this.demoDirector.stop();
 this.camera.exitFreeCam();
-this.bus.emit('free:change', { active: false, fovDeg: this.camera.freeFovDeg });
+this._emitFreeChange();
 }
 
 toggleFreeCam() {
@@ -153,9 +166,38 @@ return false;
 return this.enterFreeCam();
 }
 
+startFreeDemo() {
+if (!this.camera.freeMode) this.enterFreeCam();
+this.freeMoveKeys = { forward: false, back: false, left: false, right: false, up: false, down: false, fast: false };
+this.demoDirector.start(this.surface, this.balls);
+this._emitFreeChange();
+return true;
+}
+
+stopFreeDemo() {
+if (!this.demoDirector.active) return;
+this.demoDirector.stop();
+this._emitFreeChange();
+}
+
+toggleFreeDemo() {
+if (this.camera.freeMode && this.demoDirector.active) {
+this.stopFreeDemo();
+return false;
+}
+return this.startFreeDemo();
+}
+
+nextFreeDemoShot() {
+if (!this.camera.freeMode || !this.demoDirector.active) return null;
+const shot = this.demoDirector.nextShot(this.surface, this.balls);
+this._emitFreeChange();
+return shot;
+}
+
 setFreeFovDeg(deg) {
 this.camera.setFreeFovDeg(deg);
-this.bus.emit('free:change', { active: this.camera.freeMode, fovDeg: this.camera.freeFovDeg });
+this._emitFreeChange();
 return this.camera.freeFovDeg;
 }
 
@@ -248,7 +290,19 @@ this.bus.emit('pov:change', { active: true, index: idx + 1, total: list.length, 
 this.camera.updateBallPov(dt, this.povBall);
 }
 } else if (this.camera.freeMode) {
+const k = this.freeMoveKeys || {};
+const manualMove = Boolean(k.forward || k.back || k.left || k.right || k.up || k.down);
+if (this.demoDirector.active) {
+if (manualMove) {
+this.stopFreeDemo();
 this.camera.moveFreeCam(dt, this.freeMoveKeys);
+} else {
+const res = this.demoDirector.update(dt, this.camera, this.surface, this.balls);
+if (res.switched) this._emitFreeChange();
+}
+} else {
+this.camera.moveFreeCam(dt, this.freeMoveKeys);
+}
 }
 
 const aspect = this.renderer.width / Math.max(1, this.renderer.height);
